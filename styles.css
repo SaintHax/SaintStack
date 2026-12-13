@@ -39,6 +39,25 @@ img,a{-webkit-user-drag:none}
 button{line-height:1.25}
 .icon-button{height:46px;min-height:46px;flex:0 0 46px;line-height:1}
 .close.icon-button{position:relative;font-size:0}
+.home-menu{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.home-menu .primary{padding-inline:3px;min-width:0;font-size:clamp(12px,3.55vw,15px)}
+#rank{width:min(490px,calc(100% - 24px));padding:clamp(14px,4vw,24px)}
+#rank-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+#rank-tabs button{font-size:clamp(11px,3vw,13px);padding:0 1px;min-height:42px}
+#rank-tabs [aria-pressed=true]{color:var(--cyan);border-color:var(--cyan);background:#00eeff0b}
+#rank-message,#rank-footer{font-size:13px;color:var(--muted);text-align:center;line-height:1.55}
+#rank-message{margin:18px 0 10px}
+#rank-list{max-height:46vh;max-height:46dvh;overflow:auto;scrollbar-width:thin;scrollbar-color:#645976 transparent;padding-right:8px}
+.rank-row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:48px;border-bottom:1px solid var(--line);font-size:14px;padding:0 8px;font-variant-numeric:tabular-nums}
+.rank-row b{color:var(--muted);text-align:center}
+.rank-row span{overflow-wrap:anywhere}
+.rank-row strong{font-size:17px}
+.rank-row[data-place="1"] b{color:#ffda70}
+.rank-row[data-place="2"] b{color:#cfdfff}
+.rank-row[data-place="3"] b{color:#ffa575}
+.rank-row.mine{color:var(--cyan);background:#00edff0d;border-radius:12px}
+#rank-footer:not(:empty){padding-top:14px}
+#rank-footer button{width:100%}
 .close.icon-button::before,.close.icon-button::after{content:"";position:absolute;left:50%;top:50%;width:15px;height:2px;border-radius:2px;background:currentColor;transform:translate(-50%,-50%) rotate(45deg)}
 .close.icon-button::after{transform:translate(-50%,-50%) rotate(-45deg)}
 .dialog-heading h2{line-height:1.25}

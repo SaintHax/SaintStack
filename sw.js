@@ -1,5 +1,5 @@
-const CACHE = 'saint-stack-v54';
-const FILES = ["./assets/audio/streak2.mp3","./assets/audio/streak3.mp3","./assets/audio/streak4.mp3","./assets/audio/streak5.mp3","./assets/audio/streak1.mp3","./assets/audio/streak6.mp3","./assets/audio/streak7.mp3","./assets/audio/brick.mp3","./assets/audio/gameover.mp3","./assets/audio/grow.wav","./assets/audio/coin.mp3",'./', './index.html', './styles.css?v=54', './cloud-config.js?v=54','./cloud-sdk.js?v=54','./accounts.js?v=54','./goals.js?v=54', './game.js?v=54', './progress.js?v=30', './manifest.webmanifest',
+const CACHE = 'saint-stack-v55';
+const FILES = ["./assets/audio/streak2.mp3","./assets/audio/streak3.mp3","./assets/audio/streak4.mp3","./assets/audio/streak5.mp3","./assets/audio/streak1.mp3","./assets/audio/streak6.mp3","./assets/audio/streak7.mp3","./assets/audio/brick.mp3","./assets/audio/gameover.mp3","./assets/audio/grow.wav","./assets/audio/coin.mp3",'./', './index.html', './styles.css?v=55', './cloud-config.js?v=55','./cloud-sdk.js?v=55','./accounts.js?v=55','./goals.js?v=55', './game.js?v=55', './progress.js?v=30', './manifest.webmanifest',
   './assets/logo.png?v=13', './assets/favicon.ico?v=13', './assets/icon-180.png?v=13', './assets/icon-192.png?v=13', './assets/icon-512.png?v=13'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(url => new Request(url, {cache: "reload"})))).then(() => self.skipWaiting()));

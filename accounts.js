@@ -11,6 +11,61 @@ window.setupAccount=()=>{
  const panel=$('account-panel'), dialog=$('account'), trigger=$('account-button');
  const status=text=>$('account-status').textContent=text;
  let api, profile, stop, busy=false, pending, sending, timer, blocked=false;
+ const rank=$('rank'),tabs=$('rank-tabs'),list=$('rank-list'),message=$('rank-message'),footer=$('rank-footer');
+ let request=0;
+ const cache=new Map();
+ async function renderRank(mode){
+   const current=++request;
+   for(const tab of tabs.children)tab.setAttribute('aria-pressed',tab.dataset.mode===mode);
+   list.replaceChildren();footer.replaceChildren();
+   if(!profile||blocked){
+     message.textContent='Inicia sesión para ver los récords de cada modo.';
+     const login=document.createElement('button');
+     login.className='primary';login.textContent='Mi cuenta';
+     login.onclick=()=>{rank.close();trigger.click()};
+     footer.append(login);return;
+   }
+   message.textContent='Cargando clasificación…';
+   try{
+     const name=profile.name;
+     let rows;
+     {
+       const prior=cache.get(mode);
+       if(prior && prior.until>Date.now() && prior.best===personalBest(mode))rows=prior.rows;
+       else{
+         await flush();
+         if(blocked || pending)throw Error();
+         await api.indexScore({...profile,progress:save});
+         rows=await api.top(mode);
+         cache.set(mode,{until:Date.now()+60000,rows,best:personalBest(mode)});
+       }
+     }
+     if(current!==request || !rank.open)return;
+     message.textContent=rows.length?'Top 25 · Récord de pisos':'Todavía no hay récords en este modo.';
+     let place=0,mine=0;
+     rows.forEach(({name:alias,score},i)=>{
+       if(!i || score!==rows[i-1].score)place=i+1;
+       const row=document.createElement('div');
+       row.className='rank-row';row.dataset.place=place;
+       if(alias===name){mine=place;row.classList.add('mine')}
+       for(const [tag,text] of [['b',place],['span',alias],['strong',score.toLocaleString('es-ES')]]){
+         const el=document.createElement(tag);el.textContent=text;row.append(el);
+       }
+       list.append(row);
+     });
+     list.scrollTop=0;
+     footer.textContent=(mine?'Tu puesto · '+mine:personalBest(mode)?'Tu récord · '+personalBest(mode)+' pisos':'Aún no tienes pisos en este modo.');
+   }catch{
+     if(current===request)message.textContent='No se pudo cargar la clasificación. Vuelve a intentarlo en unos segundos.';
+   }
+ }
+ function personalBest(mode){return save.records[mode].best}
+ for(const [mode,label] of Object.entries(modes)){
+   const tab=document.createElement('button');tab.textContent=label;tab.dataset.mode=mode;
+   tab.onclick=()=>renderRank(mode);tabs.append(tab);
+ }
+ $('rank-open').onclick=()=>{rank.showModal();renderRank(save.mode)};
+ rank.onclose=()=>{request++;canvas.focus({preventScroll:true})};
  function screen(title){
    $('account-title').textContent=title;
    panel.replaceChildren();
@@ -37,48 +92,6 @@ window.setupAccount=()=>{
  }
  const valid=name=>/^[A-Za-z0-9_]{3,20}$/.test(name);
  const blank=()=>({gems:0,best:0,bestPerfect:0,unlocked:['square']});
- function manage(target,demo=false){
-   screen(demo?'Administración · Prueba':'Administración');
-   const field=input('Nombre de usuario');
-   field.value=target?.name||'';
-   button('Buscar jugador',async()=>{
-    const name=field.value.trim();
-    if(!valid(name))return status('Escribe un nombre válido.');
-    const row=demo?target:await api.find(name);
-    if(!row||row.name.toLowerCase()!==name.toLowerCase())return status('Jugador no encontrado.');
-    manage(row,demo);
-   });
-   if(target){
-    const player=target.name;
-    node('p',player+' · '+target.progress.gems+' ◆ · '+target.progress.best+' pisos · '+(target.banned?'Bloqueado':'Activo'));
-    const quantity=input('Cantidad de diamantes');
-    quantity.inputMode='numeric';
-    const ask=(action,label,amount=0)=>{
-     if(action==='adjust'&&(!Number.isSafeInteger(amount)||!amount||target.progress.gems+amount<0))return status('Revisa la cantidad y el saldo.');
-     screen('Confirmar operación');
-     node('p',label+' · '+player+(amount?' · '+Math.abs(amount)+' ◆':''));
-     if(action==='reset')node('p','Se borrarán los diamantes, récords, mejoras y logros. El nombre se conserva.');
-     button('Confirmar',async()=>{
-      if(demo){
-       if(action==='adjust')target.progress.gems+=amount;
-       if(action==='reset')target.progress=blank();
-       if(action==='ban'||action==='unban')target.banned=action==='ban';
-      }else await api.change(target,action,amount);
-      manage(demo?target:await api.find(player),demo);
-      status(demo?'Simulación local. Ninguna cuenta real se ha modificado.':'Cambio registrado.');
-     },'primary');
-     button('Cancelar',()=>manage(target,demo));
-    };
-    for(const sign of [1,-1]){
-     const label=sign===1?'Añadir diamantes':'Quitar diamantes';
-     button(label,()=>ask('adjust',label,/^[1-9][0-9]*$/.test(quantity.value)?sign*Number(quantity.value):0));
-    }
-    button('Reiniciar progreso',()=>ask('reset','Reiniciar progreso'),'danger');
-    const label=target.banned?'Desbloquear cuenta':'Bloquear cuenta';
-    button(label,()=>ask(target.banned?'unban':'ban',label),'danger');
-   }
-   button('Volver',()=>show());
- }
  function activate(row){
    const id=api.user(), path=local(id);
    if(id!==uid && localStorage.getItem(path+'-pending')){
@@ -182,6 +195,7 @@ window.setupAccount=()=>{
     if(next?.banned || (next?.revision>profile.revision && !(sending && next.revision===profile.revision+1)))conflict(next);
    },()=>status('Se perdió la conexión con la nube.'));
    if(localStorage.getItem(path+'-pending')){pending=JSON.stringify(save);await flush()}
+   if(!blocked&&!pending)api.indexScore({...row,progress:save}).catch(()=>{});
    if(!blocked&&dialog.open)show();
  }
  async function identify(){
@@ -190,15 +204,13 @@ window.setupAccount=()=>{
    screen('Elige tu nombre');
    node('p','Usa de 3 a 20 letras, números o guiones bajos.');
    const name=input('Nombre de usuario');
-   const isAdmin=await api.admin();
-   if(isAdmin)name.value='SaintHax';
    const existing=localStorage.getItem(key+'-linked');
    const take=!existing&&!uid;
    node('p',take?'Tu progreso de invitado se copiará a la cuenta.':'La cuenta empezará con un progreso nuevo.');
    button('Crear perfil',async()=>{
     const value=name.value.trim();
     if(!valid(value))return status('Revisa el formato del nombre.');
-    if(value.toLowerCase()==='sainthax'&&!isAdmin)return status('Ese nombre está reservado.');
+    if(value.toLowerCase()==='sainthax')return status('Ese nombre está reservado.');
     try{await api.register(value,take?JSON.parse(JSON.stringify(save)):blank())}
     catch(e){if(e.code==='permission-denied')return status('Nombre ocupado o registro no autorizado.');throw e}
     if(take)localStorage.setItem(key+'-linked',api.user());
@@ -212,7 +224,6 @@ window.setupAccount=()=>{
    if(!enabled){
     node('p','Invitado · Progreso guardado en este dispositivo.');
     node('p',window.launcher?'El acceso con Google está pendiente de configuración en el navegador.':'El acceso con Google aún no está configurado.');
-    if(window.launcher?.preview)button('Probar administración',()=>manage({name:'JugadorDemo',progress:{gems:250,best:68},banned:false},true),'primary');
     return;
    }
    if(!api){status('Conectando con Google…');return}
@@ -224,12 +235,11 @@ window.setupAccount=()=>{
    node('p',profile.name+' · '+save.gems+' ◆');
    if(pending)status('Sincronización pendiente.');
    button('Cerrar sesión',logout);
-   if(await api.admin()&&dialog.open&&$('account-title').textContent==='Mi cuenta')button('Administrar jugadores',()=>manage(null));
  }
  trigger.onclick=()=>{show();dialog.showModal()};
  if(enabled){
   const script=document.createElement('script');
-  script.src='./cloud-sdk.js?v=54';
+  script.src='./cloud-sdk.js?v=55';
   const unavailable=()=>{trigger.textContent='Cuenta · Sin conexión';status('No se pudo conectar. Vuelve a abrir el juego con conexión.')};
   script.onerror=unavailable;
   let connecting=false;
