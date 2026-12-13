@@ -83,3 +83,11 @@ dialog{max-height:calc(var(--viewport-height,100dvh) - max(24px,var(--safe-top))
 /* Keep one gradient border; keyboard focus changes the button fill. */
 button.primary:focus,button.primary:focus-visible{outline:none}
 button.primary:focus-visible{background:linear-gradient(#302942,#302942) padding-box,linear-gradient(100deg,var(--cyan),var(--pink)) border-box}
+
+.result .stats{gap:24px;width:min(300px,calc(100% - 48px))}
+.result .stats>div{line-height:1.4}
+
+#settings>#install{display:block;width:100%;margin:20px 0 0;min-height:48px}
+#settings>#install-help{margin:18px 0 6px;line-height:1.6}
+#settings>#refresh-game{display:block;width:100%;margin-top:16px;min-height:48px}
+#settings>.primary{margin-top:16px}

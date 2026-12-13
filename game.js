@@ -433,8 +433,22 @@ function frame(time) {
   const movingExtent = Math.abs(topBlock.x - topBlock.z) + travelDistance +
     Math.max(...current.outline.map(([x,z]) => Math.abs(x-z)));
   const fitScale = (Math.min(baseX, width-baseX) - 16) / Math.max(towerExtent, finished ? 0 : movingExtent, 1);
-  const scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92, fitScale) * (finished ? Math.min(1, 13 / blocks.length) : 1);
-  const baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? .60 : height < 650 ? .58 : .64);
+  let scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92, fitScale) * (finished ? Math.min(1, 13 / blocks.length) : 1);
+  let baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? .60 : height < 650 ? .58 : .64);
+  if (state === 'results') {
+    const canvasTop = canvas.getBoundingClientRect().top;
+    const statsBottom = $('results').querySelector('.stats').getBoundingClientRect().bottom - canvasTop;
+    const replayTop = $('replay').getBoundingClientRect().top - canvasTop;
+    const regionTop = landscape ? 88 : statsBottom + 20;
+    const regionBottom = landscape ? height - 24 : replayTop - 20;
+    const projectedY = blocks.flatMap(block => block.outline.flatMap(([x,z]) => {
+      const top = (block.x + x + block.z + z) * .47 - (block.level * .22 - camera);
+      return [top, top + .22];
+    }));
+    const minY = Math.min(...projectedY), maxY = Math.max(...projectedY);
+    scale = Math.min(scale, Math.max(1, regionBottom-regionTop) / Math.max(.01, maxY-minY));
+    baseY = (regionTop + regionBottom) / 2 - (minY + maxY) * scale / 2;
+  }
   blocks.forEach(block => blockShape(block, baseX, baseY, scale));
   fragments.forEach(fragment => drawFragment(fragment, baseX, baseY, scale));
   for (const pulse of perfectPulses) {
@@ -545,18 +559,34 @@ for (let i = 0; i < 32; i++) {
   $('motes').append(mote);
 }
 let installPrompt;
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isAppleMobile = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function updateInstallControls() {
+  const installed = isInstalled() || window.launcher?.preview;
+  $('install').hidden = installed || !installPrompt;
+  $('install-help').hidden = installed || Boolean(installPrompt);
+  $('install-help').textContent = isAppleMobile
+    ? 'Para instalarlo, abre Compartir y elige Añadir a pantalla de inicio.'
+    : 'Puedes instalar el juego desde el menú de tu navegador, si está disponible.';
+}
+updateInstallControls();
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installPrompt = event;
-  $('install').hidden = false;
+  updateInstallControls();
 });
 $('install').onclick = async () => {
   if (!installPrompt) return;
   await installPrompt.prompt();
   installPrompt = null;
-  $('install').hidden = true;
+  updateInstallControls();
 };
-window.addEventListener('appinstalled', () => { $('install').hidden = true; });
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  $('install').hidden = true;
+  $('install-help').hidden = true;
+});
 let updatePending = false;
 let updateReloading = false;
 function applyWebUpdate() {
