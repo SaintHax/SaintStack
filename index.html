@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c101c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="description" content="SaintStack de SaintStack. Apila discos, supera tu récord y personaliza tu torre.">
   <link rel="icon" href="assets/favicon.ico?v=13">
   <link rel="apple-touch-icon" href="assets/icon-180.png?v=13">
@@ -21,18 +23,16 @@
         <button id="settings-button" class="icon-button" aria-label="Abrir ajustes" title="Ajustes">⚙</button>
       </div>
     </header>
-    <canvas id="game" aria-label="Torre de piezas. Usa el botón Colocar pieza o la barra espaciadora."></canvas>
+    <canvas id="game" tabindex="0" aria-label="Torre de piezas. Haz clic o toca para colocar. También puedes pulsar Espacio o F1."></canvas>
     <section id="home" class="home">
       <div class="title"><h1>SaintStack</h1><p>Una pieza más. Un nuevo récord.</p></div>
       <div class="home-actions">
         <p class="best">Tu récord <strong id="home-best">0</strong></p>
-        <button id="play" class="primary">Jugar <span aria-hidden="true">→</span></button>
         <button id="styles-button" class="quiet">Formas para jugar</button>
       </div>
     </section>
     <section id="playing" class="playing" hidden>
       <div class="score"><span id="stage">Círculo</span><strong id="score">0</strong><p id="combo" aria-live="polite"></p></div>
-      <div class="play-actions"><button id="drop" class="primary">Colocar pieza</button><p>Toca la torre o pulsa espacio</p></div>
     </section>
     <section id="results" class="result-wrap" hidden aria-labelledby="result-title">
       <div class="panel result">

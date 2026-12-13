@@ -158,12 +158,13 @@ function display(next) {
   $('playing').hidden = next !== 'playing';
   $('results').hidden = next !== 'results';
 }
-function start() {
-  resetTower();
+function start(reset = true) {
+  if (reset) resetTower();
   $('score').textContent = '0';
   $('stage').textContent = stageNames[stage];
   $('combo').textContent = '';
   display('playing');
+  canvas.focus({preventScroll:true});
   sound();
 }
 function end() {
@@ -275,8 +276,8 @@ function resize() {
 }
 new ResizeObserver(resize).observe(canvas);
 function circleOutline(radius) {
-  return Array.from({length: 80}, (_, index) => {
-    const angle = index / 80 * Math.PI * 2;
+  return Array.from({length: 192}, (_, index) => {
+    const angle = index / 192 * Math.PI * 2;
     return [Math.cos(angle) * radius, Math.sin(angle) * radius];
   });
 }
@@ -336,14 +337,27 @@ function blockShape(block, baseX, baseY, scale, fall = null) {
   const bottom = outline.map(point => project(point, .22));
   ctx.save();
   ctx.globalAlpha = Math.min(1, Math.max(0, (1.8 - age) / .3));
-  for (let i = 0; i < top.length; i++) {
-    const next = (i + 1) % top.length;
-    if (top[next][0] < top[i][0]) {
-      const side = [top[i], top[next], bottom[next], bottom[i]];
-      const rgb = block.color.match(/[a-f0-9]{2}/gi).map(channel => Math.round(parseInt(channel,16)*.68));
-      face(side, 'rgb(' + rgb.join(',') + ')');
-    }
+  // Fill each continuous visible side once, avoiding antialiased seams
+  // between the small faces of curved pieces and their falling fragments.
+  const rgb = block.color.match(/[a-f0-9]{2}/gi).map(channel => Math.round(parseInt(channel,16)*.68));
+  const sideColor = 'rgb(' + rgb.join(',') + ')';
+  const visible = top.map((point, i) => top[(i + 1) % top.length][0] < point[0]);
+  const start = visible.findIndex(value => !value);
+  let chain = [];
+  const fillSide = () => {
+    if (chain.length > 1) face([
+      ...chain.map(i => top[i]), ...chain.slice().reverse().map(i => bottom[i])
+    ], sideColor);
+    chain = [];
+  };
+  for (let step = 1; step <= top.length; step++) {
+    const i = (start + step) % top.length;
+    if (visible[i]) {
+      if (!chain.length) chain.push(i);
+      chain.push((i + 1) % top.length);
+    } else fillSide();
   }
+  fillSide();
   face(top, block.color);
   ctx.strokeStyle = '#ffffff22';
   ctx.lineWidth = .7;
@@ -398,8 +412,14 @@ function frame(time) {
   camera += (targetCamera - camera) * Math.min(1, dt * 5);
   ctx.clearRect(0, 0, width, height);
   const landscape = height < 560 && width >= 600;
-  const scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92) * (finished ? Math.min(1, 13 / blocks.length) : 1);
   const baseX = width * (landscape ? 0.70 : 0.5);
+  // Fit the whole travel path, including grown shapes, in narrow viewports.
+  const topBlock = blocks[blocks.length - 1];
+  const towerExtent = Math.max(...blocks.flatMap(block => block.outline.map(([x,z]) => Math.abs(block.x + x - block.z - z))));
+  const movingExtent = Math.abs(topBlock.x - topBlock.z) + travelDistance +
+    Math.max(...current.outline.map(([x,z]) => Math.abs(x-z)));
+  const fitScale = (Math.min(baseX, width-baseX) - 16) / Math.max(towerExtent, finished ? 0 : movingExtent, 1);
+  const scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92, fitScale) * (finished ? Math.min(1, 13 / blocks.length) : 1);
   const baseY = height * (finished ? .70 : landscape ? .67 : height < 650 ? .58 : .64);
   blocks.forEach(block => blockShape(block, baseX, baseY, scale));
   fragments.forEach(fragment => drawFragment(fragment, baseX, baseY, scale));
@@ -433,17 +453,24 @@ function frame(time) {
   requestAnimationFrame(frame);
 }
 
-$('play').onclick = start;
-$('replay').onclick = start;
-$('drop').onclick = drop;
+$('replay').onclick = () => start();
+function interactWithTower() {
+  if (document.querySelector('dialog[open]')) return;
+  if (state === 'home') start(false);
+  else drop();
+}
 canvas.addEventListener('pointerdown', event => {
-  if (event.isPrimary && event.button === 0) { event.preventDefault(); drop(); }
+  if (event.isPrimary && event.button === 0) { event.preventDefault(); interactWithTower(); }
 });
 document.addEventListener('keydown', event => {
-  if (event.code !== 'Space' || event.repeat || /BUTTON|INPUT|A/.test(document.activeElement.tagName)) return;
-  if (state === 'playing') { event.preventDefault(); drop(); }
+  if (!['Space', 'F1'].includes(event.code)) return;
+  if (event.code === 'F1') event.preventDefault();
+  if (!['home', 'playing'].includes(state) || document.querySelector('dialog[open]')) return;
+  if (/^(BUTTON|INPUT|A)$/.test(document.activeElement.tagName)) return;
+  event.preventDefault();
+  if (!event.repeat) interactWithTower();
 });
-$('home-button').onclick = () => { resetTower(); display('home'); $('play').focus(); };
+$('home-button').onclick = () => { resetTower(); display('home'); canvas.focus({preventScroll:true}); };
 $('settings-button').onclick = () => $('settings').showModal();
 $('styles-button').onclick = () => { renderShop(); $('shop').showModal(); };
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close());
