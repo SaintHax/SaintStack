@@ -70,7 +70,7 @@ let audio;
 let noticeTimer;
 let perfectPulse = 0;
 let fragments = [];
-let growth = null;
+let growth = [];
 let endingTime = 0;
 let stage = 0;
 const stageNames = ['Círculo', 'Cuadrado', 'Triángulo', 'Pentágono', 'Estrella'];
@@ -82,21 +82,18 @@ function notify(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => $('notice').classList.remove('visible'), 2600);
 }
+const soundFiles = {"streak2":{"file":"streak2.mp3","volume":1,"rate":1},"streak3":{"file":"streak3.mp3","volume":1,"rate":1},"streak4":{"file":"streak4.mp3","volume":1,"rate":1},"streak5":{"file":"streak5.mp3","volume":1,"rate":1},"streak1":{"file":"streak1.mp3","volume":1,"rate":1},"streak6":{"file":"streak6.mp3","volume":1,"rate":1},"streak7":{"file":"streak7.mp3","volume":1,"rate":1},"brick":{"file":"brick.mp3","volume":1,"rate":1},"gameover":{"file":"gameover.mp3","volume":1,"rate":1},"grow":{"file":"grow.wav","volume":0.56,"rate":1.18},"coin":{"file":"coin.mp3","volume":1,"rate":1}};
+function playEffect(name) {
+ if (!save.sound || save.volume === 0 || !soundFiles[name]) return;
+ const info = soundFiles[name];
+ const player = new Audio('assets/audio/' + info.file);
+ player.volume = Math.min(1, info.volume * save.volume / 100);
+ player.playbackRate = info.rate;
+ player.play().catch(() => {});
+}
 function sound(perfect = false) {
-  if (!save.sound || save.volume === 0) return;
-  try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume();
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-    oscillator.frequency.value = perfect ? 660 + Math.min(combo, 10) * 55 : 330;
-    const level = save.volume / 100;
-    gain.gain.setValueAtTime(0.055 * level, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001 * level, audio.currentTime + 0.16);
-    oscillator.connect(gain).connect(audio.destination);
-    oscillator.start();
-    oscillator.stop(audio.currentTime + 0.17);
-  } catch { /* Gameplay remains available without audio. */ }
+ playEffect('brick');
+ if (perfect) playEffect('streak' + Math.min(combo, 7));
 }
 function color(index) {
   // Advance around the spectrum for each layer; keep hex for side shading.
@@ -120,7 +117,7 @@ function resetTower() {
   score = combo = earned = 0;
   perfectPulse = 0;
   fragments = [];
-  growth = null;
+  growth = [];
   endingTime = 0;
   axis = 'x';
   camera = 0;
@@ -148,6 +145,7 @@ function start() {
   sound();
 }
 function end() {
+  playEffect('gameover');
   save.best = Math.max(save.best, score);
   persist();
   $('result-score').textContent = score;
@@ -160,7 +158,7 @@ function end() {
   $('playing').hidden = true;
 }
 function drop() {
-  if (state !== 'playing' || growth || document.querySelector('dialog[open]')) return;
+  if (state !== 'playing' || document.querySelector('dialog[open]')) return;
   const top = blocks[blocks.length - 1];
   const dimension = axis === 'x' ? 'w' : 'd';
   const delta = current[axis] - top[axis];
@@ -177,6 +175,7 @@ function drop() {
     const reward = combo >= 7 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
     save.gems += reward;
     earned += reward;
+    if (reward) playEffect('coin');
     const grows = combo >= 5 && Math.max(current.w,current.d) < 2.7 - .00001;
     if (combo >= 5) {
       const from = current.outline.map(point => [...point]);
@@ -186,7 +185,8 @@ function drop() {
       current.outline = from.map(([x,z]) => [x * nextWidth / current.w, z * nextDepth / current.d]);
       current.w = nextWidth;
       current.d = nextDepth;
-      if (grows) growth = { from, to: current.outline, age: 0, duration: .5 / difficultySpeed(), block: null };
+      if (grows) playEffect('grow');
+      if (grows) growth.push({ from, to: current.outline, age: 0, duration: .5 / difficultySpeed(), block: null });
     }
     $('combo').replaceChildren();
     const heading = document.createElement('strong');
@@ -229,7 +229,9 @@ function drop() {
     $('combo').textContent = '';
   }
   blocks.push({ ...current });
-  if (growth) growth.block = blocks[blocks.length - 1];
+  for (const animation of growth) {
+    if (!animation.block) animation.block = blocks[blocks.length - 1];
+  }
   if (blocks.length > 35) blocks.shift();
   score++;
   $('score').textContent = score;
@@ -305,8 +307,9 @@ function blockShape(block, baseX, baseY, scale, fall = null) {
       baseY + (positionX + rotatedX + positionZ + rotatedZ) * scale * .47 -
         (elevation + tilt - lower) * scale];
   };
-  const top = block.outline.map(point => project(point, 0));
-  const bottom = block.outline.map(point => project(point, .22));
+  const outline = block.visualOutline || block.outline;
+  const top = outline.map(point => project(point, 0));
+  const bottom = outline.map(point => project(point, .22));
   ctx.save();
   ctx.globalAlpha = Math.min(1, Math.max(0, (1.8 - age) / .3));
   for (let i = 0; i < top.length; i++) {
@@ -328,29 +331,32 @@ function drawFragment(fragment, baseX, baseY, scale) {
 }
 
 function frame(time) {
-  const dt = Math.min((time - previousTime) / 1000 || 0, 0.04);
+  const dt = Math.min((time - previousTime) / 1000 || 0, 0.25);
   previousTime = time;
   const paused = document.hidden || Boolean(document.querySelector('dialog[open]'));
   if (!paused) {
     fragments.forEach(fragment => { fragment.age += dt; });
     fragments = fragments.filter(fragment => fragment.age < 1.8);
   }
-  if (!paused && !growth && (state === 'playing' || state === 'home')) {
-    phase += movementDirection * dt * (state === 'home' ? .45 : 1.5 * difficultySpeed());
+  if (!paused && (state === 'playing' || state === 'home')) {
+    phase += movementDirection * dt * 1.5 * (state === 'home' ? 1 : difficultySpeed());
     while (phase > 1 || phase < -1) {
       if (phase > 1) { phase = 2 - phase; movementDirection = -1; }
       else { phase = -2 - phase; movementDirection = 1; }
     }
     current[axis] = blocks[blocks.length - 1][axis] + phase * travelDistance;
   }
-  if (!paused && growth) {
-    growth.age += dt;
-    const progress = Math.min(1, growth.age / growth.duration);
-    const eased = 1 - Math.pow(1 - progress, 3);
-    growth.block.outline = growth.from.map(([x,z], i) => [
-      x + (growth.to[i][0] - x) * eased, z + (growth.to[i][1] - z) * eased
-    ]);
-    if (progress === 1) growth = null;
+  if (!paused) {
+    growth = growth.filter(animation => {
+      animation.age += dt;
+      const progress = Math.min(1, animation.age / animation.duration);
+      if (progress === 1) { delete animation.block.visualOutline; return false; }
+      animation.block.visualOutline = animation.from.map(([x,z], i) => [
+        x + (animation.to[i][0] - x) * progress,
+        z + (animation.to[i][1] - z) * progress
+      ]);
+      return true;
+    });
   }
   if (!paused && state === 'ending') {
     endingTime += dt;
@@ -395,7 +401,7 @@ function frame(time) {
       ctx.fillRect(x+Math.cos(angle)*distance,y+Math.sin(angle)*distance*.5-(1-perfectPulse)*25,3,3);
     }
   }
-  if (state !== 'results' && state !== 'ending' && !growth) blockShape(current, baseX, baseY, scale);
+  if (state !== 'results' && state !== 'ending') blockShape(current, baseX, baseY, scale);
   requestAnimationFrame(frame);
 }
 
