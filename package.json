@@ -1,0 +1,9 @@
+{
+  "name": "saintstack",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SaintStack, juego de apilado circular para ordenador y móvil",
+  "scripts": {
+    "start": "node server.cjs"
+  }
+}
