@@ -19,33 +19,46 @@ function readProgress() {
   }
   return null;
 }
-const styles = [
-  { id: 'square', name: 'Cuadrado', price: 0, stage: 1 },
-  { id: 'circle', name: 'Círculo', price: 150, stage: 0 },
-  { id: 'pentagon', name: 'Pentágono', price: 250, stage: 3 },
-  { id: 'triangle', name: 'Triángulo', price: 350, stage: 2 },
-  { id: 'star', name: 'Estrella', price: 500, stage: 4 }
-];
-let save = { best: 0, gems: 0, unlocked: ['square'], style: 'square', sound: true, volume: 100, motion: true };
+const modes = { classic: 'Clásico', ascent: 'Ascensión', turbo: 'Turbo', rotation: 'Rotación' };
+const modeDetails = {
+  classic: ['Apila pisos a tu ritmo', '#55e8ff', 'M3 8 12 3 21 8 12 13Z M3 12l9 5 9-5 M3 16l9 5 9-5'],
+  turbo: ['El doble de velocidad desde el inicio', '#ffbc42', 'M14 2 4 14h7l-1 8 10-13h-7Z'],
+  ascent: ['Un 20 % más de velocidad cada 25 pisos', '#52f5bf', 'M4 20l8-7 8 7 M4 12l8-7 8 7'],
+  rotation: ['La cámara gira alrededor de la torre', '#ff42cb', 'M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3']
+};
+const records = {};
+const personal = () => records[save.mode];
+let save = { theme: 'light', mode: 'classic', best: 0, bestPerfect: 0, gems: 0, unlocked: ['square'], style: 'square', sound: true, volume: 100, motion: true };
 try {
   const stored = readProgress();
   if (stored) {
-    for (const key of ['best', 'gems']) {
+    for (const key of ['best', 'bestPerfect', 'gems']) {
       if (Number.isFinite(stored[key]) && stored[key] >= 0) save[key] = Math.floor(stored[key]);
     }
-    const owned = Array.isArray(stored.unlocked) ? stored.unlocked : [];
-    save.unlocked = [...new Set(['square', ...styles.filter(s => owned.includes(s.id)).map(s => s.id)])];
-    // Refund the retired color purchases once when migrating to the shape catalog.
-    const retiredPrices = { aurora: 150, galaxy: 250, gold: 250 };
-    for (const id of new Set(owned)) save.gems += retiredPrices[id] || 0;
-    if (save.unlocked.includes(stored.style)) save.style = stored.style;
+    if (stored.theme === 'dark' || stored.mode === 'dark') save.theme = 'dark';
+    if (Object.hasOwn(modes,stored.mode)) save.mode = stored.mode;
+    for (const id of [...Object.keys(modes), "dark", "precise", "ghost", "reverse", "gravity", "timed", "survival", "mirror"]) {
+      const row = stored.records?.[id];
+      if (row && [row.best,row.bestPerfect].every(n => Number.isSafeInteger(n) && n >= 0))
+        records[id] = row;
+    }
+    if (Array.isArray(stored.unlocked)) save.unlocked = [...new Set(['square', ...stored.unlocked])];
     for (const key of ['sound', 'motion']) if (typeof stored[key] === 'boolean') save[key] = stored[key];
     if (Number.isFinite(stored.volume)) save.volume = Math.max(0, Math.min(100, stored.volume));
   }
 } catch { /* A fresh profile also works when storage is unavailable. */ }
 
+// Before modes had separate records, Classic and Dark shared one pair.
+for (const id of Object.keys(modes)) {
+  const legacy = id === 'classic';
+  records[id] ??= {best: legacy ? save.best : 0, bestPerfect: legacy ? save.bestPerfect : 0};
+}
+if (records.dark) {
+  for (const key of ['best','bestPerfect']) records.classic[key] = Math.max(records.classic[key],records.dark[key]);
+  delete records.dark;
+}
+save.records = records;
 if (window.launcher?.preview) {
-  save.unlocked = styles.map(style => style.id);
   $('install-help').hidden = true;
 }
 
@@ -63,19 +76,36 @@ function persist() {
     }
   }
   $('gems').textContent = save.gems;
-  $('home-best').textContent = save.best;
+  $('home-best').textContent = personal().best;
+  $('home-perfect').textContent = personal().bestPerfect;
 }
 
 let state = 'home';
 let blocks = [];
 let current;
+const initialSize = 2;
+let perfectCount = 0;
 let score = 0;
+function updateStats() {
+  $('stage').textContent = modes[save.mode] + (save.mode === 'ascent' ? ' · ' + (100 + ascentBonus()) + ' %' : '');
+  $('score').textContent = score;
+  $('perfect-count').textContent = perfectCount;
+  $('run-gems').textContent = earned;
+}
 let combo = 0;
 let earned = 0;
 let phase = -1;
 let movementDirection = 1;
 const travelDistance = 3.5 * (2 / 3);
-function difficultySpeed() { return 1 + score / 180 + combo / 30; }
+function ascentBonus() { return Math.floor(score / 25) * 20; }
+function difficultySpeed() {
+  if (save.mode === 'ascent') return 1 + ascentBonus() / 100;
+  return (save.mode === 'turbo' ? 2 : 1) * (1 + score / 180 + combo / 30);
+}
+// Rotate the camera basis only. Collisions remain in world coordinates.
+let angle = 0, rightX = 1, rightZ = -1;
+function viewX(x,z) { return rightX*x + rightZ*z; }
+function viewDepth(x,z) { return -rightZ*x + rightX*z; }
 let axis = 'z';
 let previousTime = 0;
 let width = 0;
@@ -87,8 +117,6 @@ let perfectPulses = [];
 let fragments = [];
 let growth = [];
 let endingTime = 0;
-let stage = 0;
-const stageNames = ['Círculo', 'Cuadrado', 'Triángulo', 'Pentágono', 'Estrella'];
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function notify(message) {
@@ -143,18 +171,21 @@ function color(index) {
   return '#' + channel(0) + channel(8) + channel(4);
 }
 function resetTower() {
-  stage = styles.find(style => style.id === save.style).stage;
-  const outline = stageOutline(stage, 2, 2);
+  document.querySelector('.mode-name').textContent = modes[save.mode];
+  $('result-title').textContent = modes[save.mode].toUpperCase();
+  const r = initialSize / 2;
+  const outline = [[-r,-r],[r,-r],[r,r],[-r,r]];
   const xs = outline.map(point=>point[0]), zs = outline.map(point=>point[1]);
   const w = Math.max(...xs)-Math.min(...xs), d = Math.max(...zs)-Math.min(...zs);
   blocks = Array.from({ length: 5 }, (_, i) => ({ x: 0, z: 0, w, d, level: i, color: color(i), outline: outline.map(point=>[...point]) }));
-  score = combo = earned = 0;
+  score = combo = perfectCount = earned = 0;
   perfectPulses = [];
   fragments = [];
   growth = [];
   endingTime = 0;
   axis = 'z';
   camera = 0;
+  angle = 0;
   spawn();
 }
 function spawn() {
@@ -175,18 +206,22 @@ function display(next) {
 }
 function start(reset = true) {
   if (reset) resetTower();
-  $('score').textContent = '0';
-  $('stage').textContent = stageNames[stage];
+  updateStats();
   $('combo').textContent = '';
   display('playing');
   canvas.focus({preventScroll:true});
 }
 function end() {
   playEffect('gameover');
+  personal().best = Math.max(personal().best, score);
+  personal().bestPerfect = Math.max(personal().bestPerfect, perfectCount);
   save.best = Math.max(save.best, score);
+  save.bestPerfect = Math.max(save.bestPerfect, perfectCount);
   persist();
   $('result-score').textContent = score;
-  $('result-best').textContent = save.best;
+  $('result-perfect').textContent = perfectCount;
+  $('best-perfect').textContent = personal().bestPerfect;
+  $('result-best').textContent = personal().best;
   $('earned').textContent = earned;
   clearTimeout(noticeTimer);
   $('notice').classList.remove('visible');
@@ -199,9 +234,9 @@ function drop() {
   const top = blocks[blocks.length - 1];
   const dimension = axis === 'x' ? 'w' : 'd';
   const delta = current[axis] - top[axis];
-  const perfect = Math.abs(delta) < 0.135 * (2 / 3);
+  const perfect = Math.abs(delta) < .09;
   const overlap = top[dimension] - Math.abs(delta);
-  if (overlap <= 0 && !perfect) {
+  if (!perfect && overlap <= 0) {
     fragments.push({ original: { ...current }, kept: null, age: 0, direction: Math.sign(delta), axis });
     end();
     return;
@@ -211,21 +246,21 @@ function drop() {
     const placementSpeed = difficultySpeed();
     const pulseBlock = { ...current, outline: current.outline.map(point => [...point]) };
     combo++;
+    perfectCount++;
     const reward = combo >= 7 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
     save.gems += reward;
     earned += reward;
     if (reward) playEffect('coin');
-    const grows = combo >= 5 && Math.max(current.w,current.d) < 2.7 - .00001;
-    if (combo >= 5) {
+    const grows = combo >= 5 && Math.min(current.w, current.d) < initialSize - 1e-5;
+    if (grows) {
       const from = current.outline.map(point => [...point]);
-      const factor = Math.min(1 + .2 / Math.max(current.w,current.d), 2.7 / Math.max(current.w,current.d));
-      const nextWidth = current.w * factor;
-      const nextDepth = current.d * factor;
+      const nextWidth = Math.min(initialSize, current.w + .2);
+      const nextDepth = Math.min(initialSize, current.d + .2);
       current.outline = from.map(([x,z]) => [x * nextWidth / current.w, z * nextDepth / current.d]);
       current.w = nextWidth;
       current.d = nextDepth;
-      if (grows) playEffect('grow');
-      if (grows) growth.push({ from, to: current.outline, age: 0, duration: .5 / placementSpeed, block: null });
+      playEffect('grow');
+      growth.push({ from, to: current.outline, age: 0, duration: .5 / placementSpeed, block: null });
     }
     $('combo').replaceChildren();
     const heading = document.createElement('strong');
@@ -246,11 +281,12 @@ function drop() {
         { duration: 320, easing: 'ease-out' }
       );
     }
-    perfectPulses.push({ block: pulseBlock, age: 0, expands: combo >= 5 });
+    perfectPulses.push({ block: pulseBlock, age: 0, expands: grows });
     persist();
   } else {
-    const original = { ...current };
     combo = 0;
+    $('combo').textContent = '';
+    const original = { ...current };
     const coordinate = axis === 'x' ? 0 : 1;
     const boundary = top[axis] + Math.sign(delta) * top[dimension] / 2 - current[axis];
     const keep = clipOutline(current.outline, coordinate, boundary, delta > 0);
@@ -265,7 +301,6 @@ function drop() {
     current.d = Math.max(...zs) - Math.min(...zs);
     current.outline = keep.map(([x,z]) => [x - centerX, z - centerZ]);
     fragments.push({ original: { ...original, outline: removed }, age: 0, direction: Math.sign(delta), axis });
-    $('combo').textContent = '';
   }
   blocks.push({ ...current });
   for (const animation of growth) {
@@ -273,7 +308,7 @@ function drop() {
   }
   if (blocks.length > 35) blocks.shift();
   score++;
-  $('score').textContent = score;
+  updateStats();
   sound(perfect);
   axis = axis === 'x' ? 'z' : 'x';
   spawn();
@@ -289,26 +324,6 @@ function resize() {
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
 }
 new ResizeObserver(resize).observe(canvas);
-function circleOutline(radius) {
-  return Array.from({length: 192}, (_, index) => {
-    const angle = index / 192 * Math.PI * 2;
-    return [Math.cos(angle) * radius, Math.sin(angle) * radius];
-  });
-}
-function stageOutline(stage, w, d) {
-  if (stage === 0) return circleOutline(1).map(([x,z]) => [x*w/2,z*d/2]);
-  if (stage === 1) return [[-w/2,-d/2],[w/2,-d/2],[w/2,d/2],[-w/2,d/2]];
-  const count = stage === 2 ? 3 : stage === 3 ? 5 : 10;
-  const points = Array.from({length:count}, (_, index) => {
-    const angle = -Math.PI * 3 / 4 + index / count * Math.PI * 2;
-    const radius = stage === 4 && index % 2 ? .46 : 1;
-    return [Math.cos(angle)*radius,Math.sin(angle)*radius];
-  });
-  const xs=points.map(p=>p[0]), zs=points.map(p=>p[1]);
-  const minX=Math.min(...xs), maxX=Math.max(...xs), minZ=Math.min(...zs), maxZ=Math.max(...zs);
-  const scale = Math.min(w/(maxX-minX),d/(maxZ-minZ));
-  return points.map(([x,z])=>[(x-(minX+maxX)/2)*scale,(z-(minZ+maxZ)/2)*scale]);
-}
 function clipOutline(points, coordinate, boundary, less) {
   const output = [];
   const inside = point => less ? point[coordinate] <= boundary : point[coordinate] >= boundary;
@@ -342,8 +357,8 @@ function blockShape(block, baseX, baseY, scale, fall = null) {
     const rotatedX = x * Math.cos(spin) - z * Math.sin(spin);
     const rotatedZ = x * Math.sin(spin) + z * Math.cos(spin);
     const tilt = Math.sin(age * 2.4) * rotatedX;
-    return [baseX + (positionX + rotatedX - positionZ - rotatedZ) * scale,
-      baseY + (positionX + rotatedX + positionZ + rotatedZ) * scale * .47 -
+    return [baseX + viewX(positionX + rotatedX, positionZ + rotatedZ) * scale,
+      baseY + viewDepth(positionX + rotatedX, positionZ + rotatedZ) * scale * .47 -
         (elevation + tilt - lower) * scale];
   };
   const outline = block.visualOutline || block.outline;
@@ -354,7 +369,8 @@ function blockShape(block, baseX, baseY, scale, fall = null) {
   // Fill each continuous visible side once, avoiding antialiased seams
   // between the small faces of curved pieces and their falling fragments.
   const rgb = block.color.match(/[a-f0-9]{2}/gi).map(channel => Math.round(parseInt(channel,16)*.68));
-  const sideColor = 'rgb(' + rgb.join(',') + ')';
+  const dark = save.theme === 'dark';
+  const sideColor = dark ? '#030409' : 'rgb(' + rgb.join(',') + ')';
   const visible = top.map((point, i) => top[(i + 1) % top.length][0] < point[0]);
   const start = visible.findIndex(value => !value);
   let chain = [];
@@ -372,9 +388,28 @@ function blockShape(block, baseX, baseY, scale, fall = null) {
     } else fillSide();
   }
   fillSide();
-  face(top, block.color);
-  ctx.strokeStyle = '#ffffff22';
-  ctx.lineWidth = .7;
+  face(top, dark ? '#080911' : block.color);
+  if (dark) {
+    visible.forEach((show,i) => {
+      if (!show) return;
+      const j = (i+1) % top.length;
+      ctx.moveTo(...top[i]);
+      ctx.lineTo(...bottom[i]);
+      ctx.lineTo(...bottom[j]);
+      ctx.lineTo(...top[j]);
+    });
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = ctx.shadowColor = block.color;
+    ctx.shadowBlur = Math.min(14, scale * .17);
+    ctx.lineWidth = Math.max(1.6, Math.min(3, scale * .04));
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#ffffff88';
+    ctx.lineWidth = .65;
+  } else {
+    ctx.strokeStyle = '#ffffff22';
+    ctx.lineWidth = .7;
+  }
   ctx.stroke();
   ctx.restore();
 }
@@ -391,7 +426,8 @@ function frame(time) {
     fragments = fragments.filter(fragment => fragment.age < 1.8);
   }
   if (!paused && (state === 'playing' || state === 'home')) {
-    phase += movementDirection * dt * 1.5 * (state === 'home' ? 1 : difficultySpeed());
+    phase += movementDirection * dt * 1.5 * difficultySpeed();
+    if (save.mode === 'rotation') angle = (angle + dt * Math.PI / 12) % (2 * Math.PI);
     while (phase > 1 || phase < -1) {
       if (phase > 1) { phase = 2 - phase; movementDirection = -1; }
       else { phase = -2 - phase; movementDirection = 1; }
@@ -425,16 +461,22 @@ function frame(time) {
   }
   camera += (targetCamera - camera) * Math.min(1, dt * 5);
   ctx.clearRect(0, 0, width, height);
+  rightX = Math.cos(angle) - Math.sin(angle);
+  rightZ = -Math.cos(angle) - Math.sin(angle);
   const landscape = height < 560 && width >= 600;
-  const baseX = width * (landscape ? 0.70 : 0.5);
+  const baseX = width * (landscape ? .70 : .5);
   // Fit the whole travel path, including grown shapes, in narrow viewports.
   const topBlock = blocks[blocks.length - 1];
-  const towerExtent = Math.max(...blocks.flatMap(block => block.outline.map(([x,z]) => Math.abs(block.x + x - block.z - z))));
-  const movingExtent = Math.abs(topBlock.x - topBlock.z) + travelDistance +
+  const towerExtent = Math.max(...blocks.flatMap(block => block.outline.map(([x,z]) => Math.abs(viewX(block.x + x, block.z + z)))));
+  // Reserve the full orbit so the zoom stays steady during rotation.
+  const movingExtent = save.mode === 'rotation'
+    ? Math.SQRT2 * (travelDistance + Math.max(...current.outline.map(([x,z]) => Math.hypot(topBlock.x+x,topBlock.z+z))))
+    : Math.abs(topBlock.x - topBlock.z) + travelDistance +
     Math.max(...current.outline.map(([x,z]) => Math.abs(x-z)));
   const fitScale = (Math.min(baseX, width-baseX) - 16) / Math.max(towerExtent, finished ? 0 : movingExtent, 1);
   let scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92, fitScale) * (finished ? Math.min(1, 13 / blocks.length) : 1);
   let baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? .60 : height < 650 ? .58 : .64);
+
   if (state === 'results') {
     const canvasTop = canvas.getBoundingClientRect().top;
     const statsBottom = $('results').querySelector('.stats').getBoundingClientRect().bottom - canvasTop;
@@ -442,7 +484,7 @@ function frame(time) {
     const regionTop = landscape ? 88 : statsBottom + 20;
     const regionBottom = landscape ? height - 24 : replayTop - 20;
     const projectedY = blocks.flatMap(block => block.outline.flatMap(([x,z]) => {
-      const top = (block.x + x + block.z + z) * .47 - (block.level * .22 - camera);
+      const top = viewDepth(block.x + x, block.z + z) * .47 - (block.level * .22 - camera);
       return [top, top + .22];
     }));
     const minY = Math.min(...projectedY), maxY = Math.max(...projectedY);
@@ -454,13 +496,13 @@ function frame(time) {
   for (const pulse of perfectPulses) {
     const perfectPulse = 1 - pulse.age;
     const top = pulse.block;
-    const x = baseX + (top.x - top.z) * scale;
-    const y = baseY + (top.x + top.z) * scale * .47 - (top.level * 0.22 - camera) * scale;
+    const x = baseX + viewX(top.x,top.z) * scale;
+    const y = baseY + viewDepth(top.x,top.z) * scale * .47 - (top.level * 0.22 - camera) * scale;
     const expansion = 1 + (pulse.expands ? pulse.age * .55 : 0);
     ctx.beginPath();
     top.outline.forEach(([px,pz], index) => {
-      const sx = x + (px-pz)*scale*expansion;
-      const sy = y + (px+pz)*scale*.47*expansion;
+      const sx = x + viewX(px,pz)*scale*expansion;
+      const sy = y + viewDepth(px,pz)*scale*.47*expansion;
       index ? ctx.lineTo(sx,sy) : ctx.moveTo(sx,sy);
     });
     ctx.closePath();
@@ -477,7 +519,7 @@ function frame(time) {
       ctx.fillRect(x+Math.cos(angle)*distance,y+Math.sin(angle)*distance*.5-(1-perfectPulse)*25,3,3);
     }
   }
-  if (state !== 'results' && state !== 'ending') blockShape(current, baseX, baseY, scale);
+  if (!finished) blockShape(current, baseX, baseY, scale);
   requestAnimationFrame(frame);
 }
 
@@ -502,6 +544,16 @@ $('home-button').onclick = () => { resetTower(); display('home'); canvas.focus({
 $('settings-button').onclick = () => $('settings').showModal();
 $('styles-button').onclick = () => { renderShop(); $('shop').showModal(); };
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close());
+const themeButtons = document.querySelectorAll('[data-theme]');
+function updateTheme() {
+  for (const button of themeButtons) button.setAttribute('aria-pressed',button.dataset.theme === save.theme);
+}
+for (const button of themeButtons) button.onclick = () => {
+  save.theme = button.dataset.theme;
+  updateTheme();
+  persist();
+};
+updateTheme();
 $('sound').checked = save.sound;
 function updateVolume() {
   $('volume').value = save.volume;
@@ -521,37 +573,25 @@ $('motion').onchange = () => {
   persist();
 };
 function renderShop() {
-  $('style-list').replaceChildren();
-  styles.forEach(style => {
-    const owned = save.unlocked.includes(style.id);
-    const row = document.createElement('div');
-    row.className = 'style-option';
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch shape-' + style.id;
-
-    const label = document.createElement('div');
-    label.textContent = style.name;
-    const description = document.createElement('small');
-    description.textContent = owned ? 'Disponible' : style.price + ' diamantes';
-    label.append(description);
+  const list = $('style-list');
+  list.replaceChildren();
+  for (const [id,name] of Object.entries(modes)) {
     const button = document.createElement('button');
-    button.textContent = save.style === style.id ? 'Elegido' : owned ? 'Elegir' : 'Desbloquear';
-    button.disabled = save.style === style.id || (!owned && save.gems < style.price);
+    button.className = 'mode-card ' + id;
+    button.setAttribute('aria-pressed', save.mode === id);
+    const [description,accent,path] = modeDetails[id];
+    button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="'+accent+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>' +
+      '<span>'+name+'<small>'+description+'</small></span><b aria-hidden="true">✓</b>';
     button.onclick = () => {
-      if (!save.unlocked.includes(style.id)) {
-        if (save.gems < style.price) return;
-        save.gems -= style.price;
-        save.unlocked.push(style.id);
-      }
-      save.style = style.id;
+      save.mode = id;
       persist();
       resetTower();
-      renderShop();
+      $('shop').close();
     };
-    row.append(swatch, label, button);
-    $('style-list').append(row);
-  });
+    list.append(button);
+  }
 }
+
 for (let i = 0; i < 32; i++) {
   const mote = document.createElement('i');
   mote.style.cssText = 'left:' + (i * 37.7 % 100) + '%;top:' + (i * 23.3 % 100) + '%;--color:' +
@@ -628,9 +668,9 @@ $('refresh-game').onclick = async () => {
 };
 
 document.addEventListener('visibilitychange', () => { previousTime = performance.now(); });
+if (window.launcher?.preview && location.hash === '#ascent') save.mode = 'ascent';
 persist();
 resetTower();
 resize();
 requestAnimationFrame(frame);
 
-if (window.launcher?.preview) { renderShop(); $('shop').showModal(); }
