@@ -1,4 +1,4 @@
-const CACHE = 'saint-stack-v30';
+const CACHE = 'saint-stack-v31';
 const FILES = ["./assets/audio/streak2.mp3","./assets/audio/streak3.mp3","./assets/audio/streak4.mp3","./assets/audio/streak5.mp3","./assets/audio/streak1.mp3","./assets/audio/streak6.mp3","./assets/audio/streak7.mp3","./assets/audio/brick.mp3","./assets/audio/gameover.mp3","./assets/audio/grow.wav","./assets/audio/coin.mp3",'./', './index.html', './styles.css?v=30', './game.js?v=30', './progress.js?v=30', './manifest.webmanifest',
   './assets/logo.png?v=13', './assets/favicon.ico?v=13', './assets/icon-180.png?v=13', './assets/icon-192.png?v=13', './assets/icon-512.png?v=13'];
 self.addEventListener('install', event => {
