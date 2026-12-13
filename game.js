@@ -180,7 +180,6 @@ function start(reset = true) {
   $('combo').textContent = '';
   display('playing');
   canvas.focus({preventScroll:true});
-  sound();
 }
 function end() {
   playEffect('gameover');
@@ -472,7 +471,7 @@ $('replay').onclick = () => start();
 function interactWithTower() {
   if (document.querySelector('dialog[open]')) return;
   if (state === 'home') start(false);
-  else drop();
+  drop();
 }
 canvas.addEventListener('pointerdown', event => {
   if (event.isPrimary && event.button === 0) { event.preventDefault(); interactWithTower(); }
