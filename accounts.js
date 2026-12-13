@@ -1,0 +1,255 @@
+'use strict';
+(()=>{
+const config=window.SAINTSTACK_FIREBASE;
+const enabled=!!config && ['https:','http:'].includes(location.protocol);
+const key='saint-stack-web-v1';
+let uid;
+try { if(enabled)uid=sessionStorage.getItem('stack-account'); } catch {}
+const local=id=>key+'-user-'+id;
+window.accountStorageKey=uid?local(uid):key;
+window.setupAccount=()=>{
+ const panel=$('account-panel'), dialog=$('account'), trigger=$('account-button');
+ const status=text=>$('account-status').textContent=text;
+ let api, profile, stop, busy=false, pending, sending, timer, blocked=false;
+ function screen(title){
+   $('account-title').textContent=title;
+   panel.replaceChildren();
+   status('');
+ }
+ function node(tag,text){
+   const el=document.createElement(tag);el.textContent=text;panel.append(el);return el;
+ }
+ function input(label){
+   const field=node('input','');field.placeholder=label;field.setAttribute('aria-label',label);
+   field.autocomplete='off';field.spellcheck=false;field.maxLength=20;return field;
+ }
+ function button(text,action,style=''){
+   const el=node('button',text);el.className=style;
+   el.onclick=async()=>{
+    if(busy)return;
+    busy=true;el.disabled=true;
+    try{await action()}catch(e){
+      status(e.message==='conflict'?'El progreso ha cambiado. Vuelve a consultar la cuenta.':
+       e.code==='auth/popup-closed-by-user'?'Se canceló el acceso.':
+       'No se pudo completar la operación. Comprueba la conexión y los permisos.');
+    }finally{busy=false;el.disabled=false}
+   };
+ }
+ const valid=name=>/^[A-Za-z0-9_]{3,20}$/.test(name);
+ const blank=()=>({gems:0,best:0,bestPerfect:0,unlocked:['square']});
+ function manage(target,demo=false){
+   screen(demo?'Administración · Prueba':'Administración');
+   const field=input('Nombre de usuario');
+   field.value=target?.name||'';
+   button('Buscar jugador',async()=>{
+    const name=field.value.trim();
+    if(!valid(name))return status('Escribe un nombre válido.');
+    const row=demo?target:await api.find(name);
+    if(!row||row.name.toLowerCase()!==name.toLowerCase())return status('Jugador no encontrado.');
+    manage(row,demo);
+   });
+   if(target){
+    const player=target.name;
+    node('p',player+' · '+target.progress.gems+' ◆ · '+target.progress.best+' pisos · '+(target.banned?'Bloqueado':'Activo'));
+    const quantity=input('Cantidad de diamantes');
+    quantity.inputMode='numeric';
+    const ask=(action,label,amount=0)=>{
+     if(action==='adjust'&&(!Number.isSafeInteger(amount)||!amount||target.progress.gems+amount<0))return status('Revisa la cantidad y el saldo.');
+     screen('Confirmar operación');
+     node('p',label+' · '+player+(amount?' · '+Math.abs(amount)+' ◆':''));
+     if(action==='reset')node('p','Se borrarán los diamantes, récords, mejoras y logros. El nombre se conserva.');
+     button('Confirmar',async()=>{
+      if(demo){
+       if(action==='adjust')target.progress.gems+=amount;
+       if(action==='reset')target.progress=blank();
+       if(action==='ban'||action==='unban')target.banned=action==='ban';
+      }else await api.change(target,action,amount);
+      manage(demo?target:await api.find(player),demo);
+      status(demo?'Simulación local. Ninguna cuenta real se ha modificado.':'Cambio registrado.');
+     },'primary');
+     button('Cancelar',()=>manage(target,demo));
+    };
+    for(const sign of [1,-1]){
+     const label=sign===1?'Añadir diamantes':'Quitar diamantes';
+     button(label,()=>ask('adjust',label,/^[1-9][0-9]*$/.test(quantity.value)?sign*Number(quantity.value):0));
+    }
+    button('Reiniciar progreso',()=>ask('reset','Reiniciar progreso'),'danger');
+    const label=target.banned?'Desbloquear cuenta':'Bloquear cuenta';
+    button(label,()=>ask(target.banned?'unban':'ban',label),'danger');
+   }
+   button('Volver',()=>show());
+ }
+ function activate(row){
+   const id=api.user(), path=local(id);
+   if(id!==uid && localStorage.getItem(path+'-pending')){
+     sessionStorage.setItem('stack-account',id);
+     location.reload();
+     return;
+   }
+   localStorage.setItem(path,JSON.stringify(row.progress));
+   localStorage.setItem(path+'-backup',JSON.stringify(row.progress));
+   localStorage.setItem(path+'-revision',String(row.revision));
+   localStorage.removeItem(path+'-pending');
+   localStorage.removeItem(path+'-sending');
+   sessionStorage.setItem('stack-account',id);
+   location.reload();
+ }
+ async function logout(){
+   if(!blocked){await flush();if(pending)return status('Hay cambios pendientes de guardar.');}
+   stop?.();await api.logout();sessionStorage.removeItem('stack-account');location.reload();
+ }
+ function conflict(row){
+   blocked=true;
+   stop?.();
+   screen('Mi cuenta');
+   node('p',row?.banned?'Esta cuenta está bloqueada.':'La cuenta cambió en otro dispositivo o desde Administración. Carga la versión de la nube para continuar.');
+   if(!row?.banned)button('Cargar desde la nube',async()=>{const r=await api.load();if(!r.banned)activate(r)},'primary');
+   button('Cerrar sesión',logout);
+   if(!dialog.open)dialog.showModal();
+ }
+ dialog.addEventListener('cancel',e=>{if(blocked)e.preventDefault()});
+ dialog.querySelector('.close').addEventListener('click',e=>{if(blocked)e.stopImmediatePropagation()},true);
+ let delay=2000, last=JSON.stringify(save);
+ const path=uid && local(uid);
+ function schedule(ms){
+   if(timer || sending || blocked || !profile)return;
+   timer=setTimeout(flush,ms);
+ }
+ if(uid && enabled){
+   window.queueCloudSave=data=>{
+     const json=JSON.stringify(data);
+     if(blocked || json===last)return;
+     last=pending=json;
+     try{localStorage.setItem(path+'-pending','1')}catch{}
+     schedule(5000);
+   };
+   window.flushCloud=flush;
+   window.addEventListener('online',flush);
+   window.addEventListener('pagehide',flush);
+   document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+ }
+ async function flush(){
+   clearTimeout(timer);timer=null;
+   if(sending){await sending;if(pending&&!blocked&&delay===2000)return flush();return;}
+   if(!pending||blocked||!profile||uid!==api.user())return;
+   const data=pending;pending=null;
+   sending=(async()=>{
+    try{
+     try{localStorage.setItem(path+'-sending',data)}catch{}
+     await api.sync(JSON.parse(data),profile.revision);
+     profile.revision++;
+     delay=2000;
+     localStorage.setItem(local(uid)+'-revision',String(profile.revision));
+     localStorage.removeItem(path+'-sending');
+     if(!pending && localStorage.getItem(path)===data)localStorage.removeItem(path+'-pending');
+     if(dialog.open && $('account-title').textContent==='Mi cuenta' && !pending)status('');
+    }catch(e){
+     pending??=data;
+     delay=Math.min(60000,delay*2);
+     if(e.message==='conflict'||e.code==='permission-denied'){
+       try{conflict(await api.load())}catch{}
+     }
+     if(!blocked)status('Sincronización pendiente. Se reintentará automáticamente.');
+    }finally{sending=null;if(pending)schedule(delay)}
+   })();
+   await sending;
+ }
+ async function attach(row){
+   if(row.banned)return conflict(row);
+   if(uid!==api.user())return activate(row);
+   const path=local(uid);
+   // A tab can close after Firestore commits but before the acknowledgement.
+   const stable=obj=>JSON.stringify(obj,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+     ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+   const previous=localStorage.getItem(path+'-sending');
+   if(previous && Number(localStorage.getItem(path+'-revision'))+1===row.revision &&
+      stable(JSON.parse(previous))===stable(row.progress)){
+     localStorage.setItem(path+'-revision',String(row.revision));
+     localStorage.removeItem(path+'-sending');
+     if(localStorage.getItem(path)===previous)localStorage.removeItem(path+'-pending');
+   }
+   if(Number(localStorage.getItem(path+'-revision'))!==row.revision){
+    if(localStorage.getItem(path+'-pending'))return conflict(row);
+    return activate(row);
+   }
+   profile=row;
+   trigger.textContent=row.name;
+   if(save.goals?.day?.date!==row.progress.goals?.day?.date){
+     pending=JSON.stringify(save);
+     localStorage.setItem(path+'-pending','1');
+   }
+   stop=api.watch(next=>{
+    if(next?.banned || (next?.revision>profile.revision && !(sending && next.revision===profile.revision+1)))conflict(next);
+   },()=>status('Se perdió la conexión con la nube.'));
+   if(localStorage.getItem(path+'-pending')){pending=JSON.stringify(save);await flush()}
+   if(!blocked&&dialog.open)show();
+ }
+ async function identify(){
+   const row=await api.load();
+   if(row)return attach(row);
+   screen('Elige tu nombre');
+   node('p','Usa de 3 a 20 letras, números o guiones bajos.');
+   const name=input('Nombre de usuario');
+   const isAdmin=await api.admin();
+   if(isAdmin)name.value='SaintHax';
+   const existing=localStorage.getItem(key+'-linked');
+   const take=!existing&&!uid;
+   node('p',take?'Tu progreso de invitado se copiará a la cuenta.':'La cuenta empezará con un progreso nuevo.');
+   button('Crear perfil',async()=>{
+    const value=name.value.trim();
+    if(!valid(value))return status('Revisa el formato del nombre.');
+    if(value.toLowerCase()==='sainthax'&&!isAdmin)return status('Ese nombre está reservado.');
+    try{await api.register(value,take?JSON.parse(JSON.stringify(save)):blank())}
+    catch(e){if(e.code==='permission-denied')return status('Nombre ocupado o registro no autorizado.');throw e}
+    if(take)localStorage.setItem(key+'-linked',api.user());
+    activate(await api.load());
+   },'primary');
+   button('Cancelar',logout);
+ }
+ async function show(){
+   if(blocked)return;
+   screen('Mi cuenta');
+   if(!enabled){
+    node('p','Invitado · Progreso guardado en este dispositivo.');
+    node('p',window.launcher?'El acceso con Google está pendiente de configuración en el navegador.':'El acceso con Google aún no está configurado.');
+    if(window.launcher?.preview)button('Probar administración',()=>manage({name:'JugadorDemo',progress:{gems:250,best:68},banned:false},true),'primary');
+    return;
+   }
+   if(!api){status('Conectando con Google…');return}
+   if(!profile){
+    node('p','Guarda tu progreso y recupéralo en otros dispositivos.');
+    button('Continuar con Google',async()=>{if(!api.user())await api.login();await identify()},'primary');
+    return;
+   }
+   node('p',profile.name+' · '+save.gems+' ◆');
+   if(pending)status('Sincronización pendiente.');
+   button('Cerrar sesión',logout);
+   if(await api.admin()&&dialog.open&&$('account-title').textContent==='Mi cuenta')button('Administrar jugadores',()=>manage(null));
+ }
+ trigger.onclick=()=>{show();dialog.showModal()};
+ if(enabled){
+  const script=document.createElement('script');
+  script.src='./cloud-sdk.js?v=54';
+  const unavailable=()=>{trigger.textContent='Cuenta · Sin conexión';status('No se pudo conectar. Vuelve a abrir el juego con conexión.')};
+  script.onerror=unavailable;
+  let connecting=false;
+  async function connect(){
+   if(connecting||profile||blocked)return;
+   connecting=true;
+   try{
+    api??=await SaintCloud.connect(config);
+    if(uid&&uid!==api.user()){sessionStorage.removeItem('stack-account');location.reload();return}
+    if(api.user()) {
+     const row=await api.load();
+     if(row)await attach(row);
+     else if(dialog.open)await identify();
+    }else if(dialog.open)show();
+    }catch{unavailable();setTimeout(connect,30000)}
+   finally{connecting=false}
+  }
+  script.onload=connect;
+  window.addEventListener('online',()=>window.SaintCloud?connect():document.head.append(script));
+  document.head.append(script);
+ }
+};
+})();

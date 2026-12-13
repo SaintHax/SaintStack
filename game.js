@@ -1,13 +1,13 @@
 'use strict';
 
 for (const eventName of ['contextmenu', 'selectstart', 'dragstart', 'copy', 'cut']) {
-  document.addEventListener(eventName, event => event.preventDefault());
+  document.addEventListener(eventName, event => { if (!event.target.closest?.('#account input')) event.preventDefault(); });
 }
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const ctx = canvas.getContext('2d');
-const storageKey = 'saint-stack-web-v1';
+const storageKey = window.accountStorageKey || 'saint-stack-web-v1';
 const backupStorageKey = storageKey + '-backup';
 function readProgress() {
   for (const key of [storageKey, backupStorageKey]) {
@@ -22,18 +22,36 @@ function readProgress() {
 const modes = { classic: 'Clásico', ascent: 'Ascensión', turbo: 'Turbo', rotation: 'Rotación' };
 const modeDetails = {
   classic: ['Apila pisos a tu ritmo', '#55e8ff', 'M3 8 12 3 21 8 12 13Z M3 12l9 5 9-5 M3 16l9 5 9-5'],
-  turbo: ['El doble de velocidad desde el inicio', '#ffbc42', 'M14 2 4 14h7l-1 8 10-13h-7Z'],
-  ascent: ['Un 20 % más de velocidad cada 25 pisos', '#52f5bf', 'M4 20l8-7 8 7 M4 12l8-7 8 7'],
+  turbo: ['Velocidad y diamantes ×2', '#ffbc42', 'M14 2 4 14h7l-1 8 10-13h-7Z'],
+  ascent: ['Velocidad y diamantes +20 % cada 25 pisos', '#52f5bf', 'M4 20l8-7 8 7 M4 12l8-7 8 7'],
   rotation: ['La cámara gira alrededor de la torre', '#ff42cb', 'M20 5v6h-6 M4 19v-6h6 M20 11a8 8 0 0 0-15-3 M4 13a8 8 0 0 0 15 3']
 };
 const records = {};
 const personal = () => records[save.mode];
-let save = { theme: 'light', mode: 'classic', best: 0, bestPerfect: 0, gems: 0, unlocked: ['square'], style: 'square', sound: true, volume: 100, motion: true };
+const upgrades = {
+  recovery: {name:'Recuperación', prices:[75,250,650], values:[2,4,6], effect:'Al cuarto perfecto seguido, recupera parte del tamaño inicial.'},
+  fortune: {name:'Fortuna', prices:[100,350,900], values:[5,10,15], effect:'Más diamantes por racha. Las fracciones se guardan entre partidas.'},
+  aim: {name:'Puntería', prices:[200,600,1500], values:[2,4,6], effect:'Amplía el margen para conseguir un perfecto.'},
+  resistance: {name:'Resistencia', prices:[175,500,1250], values:[2,4,6], effect:'Reduce la parte de la pieza que pierdes en cada corte.'},
+  consistency: {name:'Constancia', prices:[100,300,750], values:[2,4,6], effect:'Probabilidad de mantener la racha tras un corte.'},
+  ambition: {name:'Ambición', prices:[75,200,500], values:[3,5,10], gems:true, effect:'Premio al terminar si superas tu récord de pisos del modo.'},
+  progress: {name:'Progreso', prices:[100,300,700], values:[1,2,3], gems:true, effect:'Diamantes extra por cada 50 pisos en una partida.'},
+  luck: {name:'Suerte', prices:[125,400,900], values:[1,3,5], effect:'Probabilidad de duplicar una recompensa de racha.'},
+  protection: {name:'Protección', prices:[200,600,1500], values:[2,4,6], effect:'Probabilidad de salvar una caída. Una vez por partida.'}
+};
+const bonus = key => upgrades[key].values[save[key]-1] || 0;
+const activates = key => save[key] > 0 && Math.random()*100 < bonus(key);
+let save = { ...Object.fromEntries(Object.keys(upgrades).map(k=>[k,0])), fortuneCredit: 0, theme: 'light', mode: 'classic', best: 0, bestPerfect: 0, gems: 0, unlocked: ['square'], style: 'square', sound: true, volume: 100, motion: true };
 try {
   const stored = readProgress();
   if (stored) {
+    save.goals = stored.goals;
     for (const key of ['best', 'bestPerfect', 'gems']) {
       if (Number.isFinite(stored[key]) && stored[key] >= 0) save[key] = Math.floor(stored[key]);
+    }
+    for (const key of [...Object.keys(upgrades),'fortuneCredit']) {
+      const value = stored[key];
+      if (Number.isInteger(value) && value >= 0 && value <= (key === 'fortuneCredit' ? 99 : 3)) save[key] = value;
     }
     if (stored.theme === 'dark' || stored.mode === 'dark') save.theme = 'dark';
     if (Object.hasOwn(modes,stored.mode)) save.mode = stored.mode;
@@ -75,6 +93,7 @@ function persist() {
       notify('El navegador no permite guardar el progreso en este dispositivo.');
     }
   }
+  window.queueCloudSave?.(save);
   $('gems').textContent = save.gems;
   $('home-best').textContent = personal().best;
   $('home-perfect').textContent = personal().bestPerfect;
@@ -87,13 +106,31 @@ const initialSize = 2;
 let perfectCount = 0;
 let score = 0;
 function updateStats() {
-  $('stage').textContent = modes[save.mode] + (save.mode === 'ascent' ? ' · ' + (100 + ascentBonus()) + ' %' : '');
+  $('stage').textContent = modes[save.mode] + (save.mode === 'ascent' ? ' · ' + (100 + ascentBonus()) + ' %' : save.mode === 'turbo' ? ' · ◆ ×2' : '');
   $('score').textContent = score;
   $('perfect-count').textContent = perfectCount;
   $('run-gems').textContent = earned;
 }
 let combo = 0;
 let earned = 0;
+let shieldUsed = false;
+function payoutPercent() {
+  if (save.mode === 'turbo') return 200;
+  return save.mode === 'ascent' ? 100 + ascentBonus() : 100;
+}
+function award(base, streak = false) {
+  if (!base) return 0;
+  // All percentage products are exact hundredths at the current level steps.
+  const rate = streak ? 100 + bonus('fortune') : 100;
+  const credit = save.fortuneCredit + Math.round(base * payoutPercent() * rate / 100);
+  const amount = Math.floor(credit / 100);
+  save.fortuneCredit = credit % 100;
+  save.gems += amount;
+  earned += amount;
+  goals.addGems(amount);
+  playEffect('coin');
+  return amount;
+}
 let phase = -1;
 let movementDirection = 1;
 const travelDistance = 3.5 * (2 / 3);
@@ -178,6 +215,7 @@ function resetTower() {
   const xs = outline.map(point=>point[0]), zs = outline.map(point=>point[1]);
   const w = Math.max(...xs)-Math.min(...xs), d = Math.max(...zs)-Math.min(...zs);
   blocks = Array.from({ length: 5 }, (_, i) => ({ x: 0, z: 0, w, d, level: i, color: color(i), outline: outline.map(point=>[...point]) }));
+  shieldUsed = false;
   score = combo = perfectCount = earned = 0;
   perfectPulses = [];
   fragments = [];
@@ -213,11 +251,15 @@ function start(reset = true) {
 }
 function end() {
   playEffect('gameover');
+  goals.finish();
+  if (score > personal().best) award(bonus('ambition'));
+  goals.refreshBadge();
   personal().best = Math.max(personal().best, score);
   personal().bestPerfect = Math.max(personal().bestPerfect, perfectCount);
   save.best = Math.max(save.best, score);
   save.bestPerfect = Math.max(save.bestPerfect, perfectCount);
   persist();
+  window.flushCloud?.();
   $('result-score').textContent = score;
   $('result-perfect').textContent = perfectCount;
   $('best-perfect').textContent = personal().bestPerfect;
@@ -234,10 +276,18 @@ function drop() {
   const top = blocks[blocks.length - 1];
   const dimension = axis === 'x' ? 'w' : 'd';
   const delta = current[axis] - top[axis];
-  const perfect = Math.abs(delta) < .09;
+  const perfect = Math.abs(delta) < .09 * (1 + bonus('aim') / 100);
   const overlap = top[dimension] - Math.abs(delta);
   if (!perfect && overlap <= 0) {
     fragments.push({ original: { ...current }, kept: null, age: 0, direction: Math.sign(delta), axis });
+    if (!shieldUsed && activates('protection')) {
+      shieldUsed = true;
+      combo = 0;
+      $('combo').textContent = '¡Protección activada!';
+      playEffect('brick');
+      spawn();
+      return;
+    }
     end();
     return;
   }
@@ -247,15 +297,15 @@ function drop() {
     const pulseBlock = { ...current, outline: current.outline.map(point => [...point]) };
     combo++;
     perfectCount++;
-    const reward = combo >= 7 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
-    save.gems += reward;
-    earned += reward;
-    if (reward) playEffect('coin');
-    const grows = combo >= 5 && Math.min(current.w, current.d) < initialSize - 1e-5;
+    const baseReward = combo >= 7 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
+    const lucky = baseReward > 0 && activates('luck');
+    const reward = award(baseReward * (lucky ? 2 : 1), true);
+    const recovery = combo >= 5 ? .2 : combo === 4 ? initialSize * save.recovery * .02 : 0;
+    const grows = recovery > 0 && Math.min(current.w, current.d) < initialSize - 1e-5;
     if (grows) {
       const from = current.outline.map(point => [...point]);
-      const nextWidth = Math.min(initialSize, current.w + .2);
-      const nextDepth = Math.min(initialSize, current.d + .2);
+      const nextWidth = Math.min(initialSize, current.w + recovery);
+      const nextDepth = Math.min(initialSize, current.d + recovery);
       current.outline = from.map(([x,z]) => [x * nextWidth / current.w, z * nextDepth / current.d]);
       current.w = nextWidth;
       current.d = nextDepth;
@@ -267,7 +317,7 @@ function drop() {
     heading.textContent = '¡Perfecto!';
     const detail = document.createElement('span');
     detail.textContent = 'Racha de ' + combo +
-      (reward ? ' · +' + reward + ' ◆' : ' · ' + (3 - combo) + ' para el bonus');
+      (reward ? ' · +' + reward + ' ◆' + (lucky ? ' · Suerte ×2' : '') : ' · ' + (3 - combo) + ' para el bonus');
     $('combo').append(heading, detail);
     if (grows) {
       const growth = document.createElement('span');
@@ -282,10 +332,11 @@ function drop() {
       );
     }
     perfectPulses.push({ block: pulseBlock, age: 0, expands: grows });
-    persist();
   } else {
-    combo = 0;
-    $('combo').textContent = '';
+    const held = combo > 0 && activates('consistency');
+    if (!held) combo = 0;
+    $('combo').textContent = held ? 'Racha protegida · ' + combo : '';
+    current[axis] -= delta * bonus('resistance') / 100;
     const original = { ...current };
     const coordinate = axis === 'x' ? 0 : 1;
     const boundary = top[axis] + Math.sign(delta) * top[dimension] / 2 - current[axis];
@@ -307,7 +358,19 @@ function drop() {
     if (!animation.block) animation.block = blocks[blocks.length - 1];
   }
   if (blocks.length > 35) blocks.shift();
+  if ((score + 1) % 10 === 0) {
+    const floorReward = award(1);
+    const line = document.createElement('span');
+    line.textContent = (score + 1) + ' pisos · +' + floorReward + ' ◆';
+    $('combo').append(line);
+  }
+  if ((score + 1) % 50 === 0 && save.progress) {
+    const extra = award(bonus('progress'));
+    notify('Progreso · +' + extra + ' ◆');
+  }
   score++;
+  goals.floor(perfect);
+  persist();
   updateStats();
   sound(perfect);
   axis = axis === 'x' ? 'z' : 'x';
@@ -465,7 +528,8 @@ function frame(time) {
   rightZ = -Math.cos(angle) - Math.sin(angle);
   const landscape = height < 560 && width >= 600;
   const baseX = width * (landscape ? .70 : .5);
-  // Fit the whole travel path, including grown shapes, in narrow viewports.
+  // On phones, let incoming pieces enter from the edges while keeping the tower in view.
+  const phone = width <= 600 || (landscape && width <= 960);
   const topBlock = blocks[blocks.length - 1];
   const towerExtent = Math.max(...blocks.flatMap(block => block.outline.map(([x,z]) => Math.abs(viewX(block.x + x, block.z + z)))));
   // Reserve the full orbit so the zoom stays steady during rotation.
@@ -473,9 +537,13 @@ function frame(time) {
     ? Math.SQRT2 * (travelDistance + Math.max(...current.outline.map(([x,z]) => Math.hypot(topBlock.x+x,topBlock.z+z))))
     : Math.abs(topBlock.x - topBlock.z) + travelDistance +
     Math.max(...current.outline.map(([x,z]) => Math.abs(x-z)));
-  const fitScale = (Math.min(baseX, width-baseX) - 16) / Math.max(towerExtent, finished ? 0 : movingExtent, 1);
+  const fitScale = (Math.min(baseX, width-baseX) - 16) / Math.max(towerExtent, finished || phone ? 0 : movingExtent, 1);
   let scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92, fitScale) * (finished ? Math.min(1, 13 / blocks.length) : 1);
-  let baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? .60 : height < 650 ? .58 : .64);
+  if (phone && !finished) {
+    const verticalLimit = landscape ? .137 : state === 'home' ? .113 : .102;
+    scale = Math.min(width * .145, height * verticalLimit, fitScale);
+  }
+  let baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? (state === 'playing' ? .67 : .60) : height < 650 ? .58 : .64);
 
   if (state === 'results') {
     const canvasTop = canvas.getBoundingClientRect().top;
@@ -533,6 +601,7 @@ canvas.addEventListener('pointerdown', event => {
   if (event.isPrimary && event.button === 0) { event.preventDefault(); interactWithTower(); }
 });
 document.addEventListener('keydown', event => {
+  if (event.target.closest?.('#account')) return;
   if (!['Space', 'F1'].includes(event.code)) return;
   if (event.code === 'F1') event.preventDefault();
   if (!['home', 'playing'].includes(state) || document.querySelector('dialog[open]')) return;
@@ -541,6 +610,54 @@ document.addEventListener('keydown', event => {
   if (!event.repeat) interactWithTower();
 });
 $('home-button').onclick = () => { resetTower(); display('home'); canvas.focus({preventScroll:true}); };
+function showUpgrades(pending = '') {
+  const scroll = $('upgrade-list').scrollTop;
+  $('balance').textContent = '◆ ' + save.gems.toLocaleString('es-ES');
+  $('upgrade-list').replaceChildren();
+  for (const [key,item] of Object.entries(upgrades)) {
+    const level = save[key], price = item.prices[level];
+    const section = document.createElement('section');
+    section.innerHTML = '<h3>'+item.name+'<small>Nivel '+level+' / 3</small></h3><p>'+item.effect+'</p>';
+    const track = document.createElement('div');
+    track.className = 'levels';
+    item.prices.forEach((cost,i)=>{
+      const part = document.createElement('span');
+      part.className = i < level ? 'owned' : '';
+      part.textContent = '+' + item.values[i] + (item.gems ? ' ◆' : ' %');
+      track.append(part);
+    });
+    const button = document.createElement('button');
+    button.setAttribute('aria-label',item.name + (price ? (pending === key ? ' · Confirmar ' : ' · Comprar ') + price + ' diamantes' : ' · Nivel máximo'));
+    button.disabled = !price || save.gems < price;
+    button.className = button.disabled ? '' : 'primary';
+    button.textContent = !price ? 'Nivel máximo' :
+      (pending === key ? 'Confirmar' : 'Subir al nivel '+(level+1))+' · '+price+' ◆';
+    button.onclick = () => {
+      if (!price || save.gems < price || save[key] !== level) return;
+      if (pending !== key) {
+        $('purchase-note').textContent = 'Compra permanente para todos los modos.';
+        showUpgrades(key);
+        return;
+      }
+      save.gems -= price;
+      save[key]++;
+      persist();
+      window.flushCloud?.();
+      playEffect('coin');
+      $('purchase-note').textContent = item.name+' · Nivel '+save[key]+' desbloqueado';
+      showUpgrades();
+    };
+    section.append(track,button);
+    $('upgrade-list').append(section);
+  }
+  $('upgrade-list').scrollTop = scroll;
+}
+$('wallet').onclick = () => {
+  $('purchase-note').textContent = 'Mejoras permanentes para todos los modos.';
+  showUpgrades();
+  $('upgrades').showModal();
+};
+$('upgrades').onclose = () => canvas.focus({preventScroll:true});
 $('settings-button').onclick = () => $('settings').showModal();
 $('styles-button').onclick = () => { renderShop(); $('shop').showModal(); };
 document.querySelectorAll('.close').forEach(button => button.onclick = () => button.closest('dialog').close());
@@ -669,6 +786,8 @@ $('refresh-game').onclick = async () => {
 
 document.addEventListener('visibilitychange', () => { previousTime = performance.now(); });
 if (window.launcher?.preview && location.hash === '#ascent') save.mode = 'ascent';
+const goals = createGoals();
+window.setupAccount?.();
 persist();
 resetTower();
 resize();

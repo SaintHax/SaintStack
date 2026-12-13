@@ -12,7 +12,7 @@
   <link rel="icon" href="assets/favicon.ico?v=13">
   <link rel="apple-touch-icon" href="assets/icon-180.png?v=13">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=44">
+  <link rel="stylesheet" href="styles.css?v=54">
   <title>SaintStack</title>
 </head>
 <body>
@@ -21,8 +21,13 @@
     <header class="topbar">
       <a class="brand" href="./" aria-label="SaintStack, inicio"><img src="assets/logo.png?v=13" alt=""><span>SaintStack</span></a>
       <div class="top-actions">
-        <span class="wallet" aria-label="Diamantes"><span class="diamond" aria-hidden="true">◆</span><strong id="gems">0</strong></span>
+        <button class="wallet" id="wallet" aria-label="Mejoras y diamantes" aria-haspopup="dialog"><span class="diamond" aria-hidden="true">◆</span><strong id="gems">0</strong></button>
+        <div class="tools">
+          <button class="icon-button" id="trophy" title="Logros y objetivos diarios" aria-label="Logros y objetivos diarios" aria-haspopup="dialog">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 3h12v5a6 6 0 0 1-12 0ZM6 5H2c0 5 2 6 5 6m11-6h4q0 6-5 6m-5 3v5m-4 2h8m-6-2h4"/></svg>
+          </button>
         <button id="settings-button" class="icon-button" aria-label="Abrir ajustes" title="Ajustes"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path stroke-linecap="round" d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
       </div>
     </header>
     <canvas id="game" tabindex="0" aria-label="Torre de piezas. Haz clic o toca para colocar. También puedes pulsar Espacio o F1."></canvas>
@@ -61,8 +66,28 @@
     </section>
     <p id="notice" role="status"></p>
   </main>
+  <dialog id="goals" aria-labelledby="goals-title">
+    <div class="dialog-heading"><h2 id="goals-title">Logros</h2><button class="close icon-button" aria-label="Cerrar logros">×</button></div>
+    <div class="goal-tabs"><button id="daily-tab">Diarios</button><button id="all-tab">Permanentes</button></div>
+    <p id="goal-info"></p>
+    <div id="goal-list"></div>
+    <div class="goal-footer"><span id="goal-status" role="status"></span><strong id="goal-wallet"></strong></div>
+  </dialog>
+  <dialog id="upgrades" aria-labelledby="upgrade-title">
+    <div class="dialog-heading"><h2 id="upgrade-title">Mejoras</h2><button class="close icon-button" aria-label="Cerrar mejoras">×</button></div>
+    <p class="balance">Saldo <strong id="balance"></strong></p>
+    <div id="upgrade-list"></div>
+    <p id="purchase-note" role="status"></p>
+    <button class="close quiet">Volver</button>
+  </dialog>
+  <dialog id="account" aria-labelledby="account-title">
+    <div class="dialog-heading"><h2 id="account-title">Mi cuenta</h2><button class="close icon-button" aria-label="Cerrar cuenta">×</button></div>
+    <div id="account-panel"></div>
+    <p id="account-status" role="status"></p>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="dialog-heading"><h2 id="settings-title">Ajustes</h2><button class="close icon-button" aria-label="Cerrar ajustes">×</button></div>
+    <button id="account-button">Mi cuenta</button>
     <div class="setting">Tema
       <div class="themes" role="group" aria-label="Tema">
         <button data-theme="light">Claro</button>
@@ -82,7 +107,10 @@
     <div id="style-list"></div>
     <button class="close quiet">Volver</button>
   </dialog>
-  <script src="game.js?v=47"></script>
+  <script src="cloud-config.js?v=54"></script>
+  <script src="accounts.js?v=54"></script>
+  <script src="goals.js?v=54"></script>
+  <script src="game.js?v=54"></script>
   <script src="progress.js?v=30"></script>
 </body>
 </html>
