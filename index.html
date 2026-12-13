@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c101c">
   <meta name="description" content="SaintStack de SaintStack. Apila discos, supera tu récord y personaliza tu torre.">
-  <link rel="icon" href="assets/favicon.ico">
-  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="icon" href="assets/favicon.ico?v=13">
+  <link rel="apple-touch-icon" href="assets/icon-180.png?v=13">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="styles.css">
   <title>SaintStack</title>
@@ -15,24 +15,24 @@
   <div class="atmosphere" aria-hidden="true"><div class="grid"></div><div id="motes"></div></div>
   <main id="app">
     <header class="topbar">
-      <a class="brand" href="./" aria-label="SaintStack, inicio"><img src="assets/icon-192.png" alt=""><span>SaintStack</span></a>
+      <a class="brand" href="./" aria-label="SaintStack, inicio"><img src="assets/logo.png?v=13" alt=""><span>SaintStack</span></a>
       <div class="top-actions">
         <span class="wallet" aria-label="Diamantes"><span class="diamond" aria-hidden="true">◆</span><strong id="gems">0</strong></span>
         <button id="settings-button" class="icon-button" aria-label="Abrir ajustes" title="Ajustes">⚙</button>
       </div>
     </header>
-    <canvas id="game" aria-label="Torre de discos. Usa el botón Colocar disco o la barra espaciadora."></canvas>
+    <canvas id="game" aria-label="Torre de piezas. Usa el botón Colocar pieza o la barra espaciadora."></canvas>
     <section id="home" class="home">
-      <div class="title"><h1>SaintStack</h1><p>Un disco más. Un nuevo récord.</p></div>
+      <div class="title"><h1>SaintStack</h1><p>Una pieza más. Un nuevo récord.</p></div>
       <div class="home-actions">
         <p class="best">Tu récord <strong id="home-best">0</strong></p>
         <button id="play" class="primary">Jugar <span aria-hidden="true">→</span></button>
-        <button id="styles-button" class="quiet">Estilos de torre</button>
+        <button id="styles-button" class="quiet">Formas para jugar</button>
       </div>
     </section>
     <section id="playing" class="playing" hidden>
-      <div class="score"><span>Puntos</span><strong id="score">0</strong><p id="combo" aria-live="polite"></p></div>
-      <div class="play-actions"><button id="drop" class="primary">Colocar disco</button><p>Toca la torre o pulsa espacio</p></div>
+      <div class="score"><span id="stage">Círculo</span><strong id="score">0</strong><p id="combo" aria-live="polite"></p></div>
+      <div class="play-actions"><button id="drop" class="primary">Colocar pieza</button><p>Toca la torre o pulsa espacio</p></div>
     </section>
     <section id="results" class="result-wrap" hidden aria-labelledby="result-title">
       <div class="panel result">
@@ -47,14 +47,14 @@
   <dialog id="settings" aria-labelledby="settings-title">
     <div class="dialog-heading"><h2 id="settings-title">Ajustes</h2><button class="close icon-button" aria-label="Cerrar ajustes">×</button></div>
     <label class="setting">Sonido<input id="sound" type="checkbox" role="switch"></label>
+    <div class="volume-setting"><label for="volume">Volumen</label><output id="volume-value" for="volume">100 %</output><input id="volume" type="range" min="0" max="100" step="1" value="100"></div>
     <label class="setting">Animación del fondo<input id="motion" type="checkbox" role="switch"></label>
-    <p class="hint">Alinea los discos para conservar su tamaño. Tres perfectos seguidos activan el bonus de diamantes. Cada tres aciertos de racha aumenta la recompensa. Desde el quinto, la plataforma recupera tamaño.</p>
     <button id="install" hidden>Añadir a mi dispositivo</button>
     <p class="hint" id="install-help">Puedes añadir el juego a la pantalla de inicio desde el menú de tu navegador. En iPhone o iPad, abre Compartir y elige Añadir a pantalla de inicio.</p>
     <button class="close primary">Continuar</button>
   </dialog>
   <dialog id="shop" aria-labelledby="shop-title">
-    <div class="dialog-heading"><h2 id="shop-title">Estilos de torre</h2><button class="close icon-button" aria-label="Cerrar estilos">×</button></div>
+    <div class="dialog-heading"><h2 id="shop-title">Formas para jugar</h2><button class="close icon-button" aria-label="Cerrar formas">×</button></div>
     <p class="hint">Consigue diamantes con colocaciones perfectas.</p>
     <div id="style-list"></div>
     <button class="close quiet">Volver</button>
