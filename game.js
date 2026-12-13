@@ -57,7 +57,10 @@ let current;
 let score = 0;
 let combo = 0;
 let earned = 0;
-let phase = -Math.PI / 2;
+let phase = -1;
+let movementDirection = 1;
+const travelDistance = 3.5 * (2 / 3);
+function difficultySpeed() { return 1 + score / 180 + combo / 30; }
 let axis = 'x';
 let previousTime = 0;
 let width = 0;
@@ -126,8 +129,9 @@ function resetTower() {
 function spawn() {
   const top = blocks[blocks.length - 1];
   current = { ...top, level: top.level + 1, color: color(score + 5) };
-  phase = -Math.PI / 2;
-  current[axis] = top[axis] - 2.8;
+  phase = axis === 'x' ? 1 : -1;
+  movementDirection = -phase;
+  current[axis] = top[axis] + phase * travelDistance;
 }
 function display(next) {
   state = next;
@@ -160,7 +164,7 @@ function drop() {
   const top = blocks[blocks.length - 1];
   const dimension = axis === 'x' ? 'w' : 'd';
   const delta = current[axis] - top[axis];
-  const perfect = Math.abs(delta) < 0.135;
+  const perfect = Math.abs(delta) < 0.135 * (2 / 3);
   const overlap = top[dimension] - Math.abs(delta);
   if (overlap <= 0 && !perfect) {
     fragments.push({ original: { ...current }, kept: null, age: 0, direction: Math.sign(delta), axis });
@@ -182,7 +186,7 @@ function drop() {
       current.outline = from.map(([x,z]) => [x * nextWidth / current.w, z * nextDepth / current.d]);
       current.w = nextWidth;
       current.d = nextDepth;
-      if (grows) growth = { from, to: current.outline, age: 0, block: null };
+      if (grows) growth = { from, to: current.outline, age: 0, duration: .5 / difficultySpeed(), block: null };
     }
     $('combo').replaceChildren();
     const heading = document.createElement('strong');
@@ -332,12 +336,16 @@ function frame(time) {
     fragments = fragments.filter(fragment => fragment.age < 1.8);
   }
   if (!paused && !growth && (state === 'playing' || state === 'home')) {
-    phase += dt * (state === 'home' ? 0.45 : Math.min(1.05 + score / 180 + combo / 30, 2.5));
-    current[axis] = blocks[blocks.length - 1][axis] + Math.sin(phase) * 2.8;
+    phase += movementDirection * dt * (state === 'home' ? .45 : 1.5 * difficultySpeed());
+    while (phase > 1 || phase < -1) {
+      if (phase > 1) { phase = 2 - phase; movementDirection = -1; }
+      else { phase = -2 - phase; movementDirection = 1; }
+    }
+    current[axis] = blocks[blocks.length - 1][axis] + phase * travelDistance;
   }
   if (!paused && growth) {
     growth.age += dt;
-    const progress = Math.min(1, growth.age / .5);
+    const progress = Math.min(1, growth.age / growth.duration);
     const eased = 1 - Math.pow(1 - progress, 3);
     growth.block.outline = growth.from.map(([x,z], i) => [
       x + (growth.to[i][0] - x) * eased, z + (growth.to[i][1] - z) * eased
