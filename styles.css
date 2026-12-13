@@ -82,3 +82,7 @@ dialog{max-height:calc(var(--viewport-height,100dvh) - max(24px,var(--safe-top))
 .progress-hint{margin:12px 0;font-size:12px}
 #settings-button svg{display:block;flex-shrink:0}
 @media(max-width:600px) and (min-height:650px){.title{top:17%}.home-actions{bottom:calc(22px + var(--safe-bottom))}}
+
+/* Keep one gradient border; keyboard focus changes the button fill. */
+button.primary:focus,button.primary:focus-visible{outline:none}
+button.primary:focus-visible{background:linear-gradient(#302942,#302942) padding-box,linear-gradient(100deg,var(--cyan),var(--pink)) border-box}
