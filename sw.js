@@ -1,5 +1,5 @@
-const CACHE = 'saint-stack-v27';
-const FILES = ["./assets/audio/streak2.mp3","./assets/audio/streak3.mp3","./assets/audio/streak4.mp3","./assets/audio/streak5.mp3","./assets/audio/streak1.mp3","./assets/audio/streak6.mp3","./assets/audio/streak7.mp3","./assets/audio/brick.mp3","./assets/audio/gameover.mp3","./assets/audio/grow.wav","./assets/audio/coin.mp3",'./', './index.html', './styles.css', './game.js', './manifest.webmanifest',
+const CACHE = 'saint-stack-v28';
+const FILES = ["./assets/audio/streak2.mp3","./assets/audio/streak3.mp3","./assets/audio/streak4.mp3","./assets/audio/streak5.mp3","./assets/audio/streak1.mp3","./assets/audio/streak6.mp3","./assets/audio/streak7.mp3","./assets/audio/brick.mp3","./assets/audio/gameover.mp3","./assets/audio/grow.wav","./assets/audio/coin.mp3",'./', './index.html', './styles.css?v=28', './game.js?v=28', './progress.js?v=28', './manifest.webmanifest',
   './assets/logo.png?v=13', './assets/favicon.ico?v=13', './assets/icon-180.png?v=13', './assets/icon-192.png?v=13', './assets/icon-512.png?v=13'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(url => new Request(url, {cache: "reload"})))).then(() => self.skipWaiting()));

@@ -8,6 +8,17 @@ const $ = (id) => document.getElementById(id);
 const canvas = $('game');
 const ctx = canvas.getContext('2d');
 const storageKey = 'saint-stack-web-v1';
+const backupStorageKey = storageKey + '-backup';
+function readProgress() {
+  for (const key of [storageKey, backupStorageKey]) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key));
+      if (value && Number.isSafeInteger(value.gems) && value.gems >= 0 &&
+          Number.isSafeInteger(value.best) && value.best >= 0 && Array.isArray(value.unlocked)) return value;
+    } catch { /* Try the local backup if the primary record is damaged. */ }
+  }
+  return null;
+}
 const styles = [
   { id: 'square', name: 'Cuadrado', price: 0, stage: 1 },
   { id: 'circle', name: 'Círculo', price: 150, stage: 0 },
@@ -17,7 +28,7 @@ const styles = [
 ];
 let save = { best: 0, gems: 0, unlocked: ['square'], style: 'square', sound: true, volume: 100, motion: true };
 try {
-  const stored = JSON.parse(localStorage.getItem(storageKey));
+  const stored = readProgress();
   if (stored) {
     for (const key of ['best', 'gems']) {
       if (Number.isFinite(stored[key]) && stored[key] >= 0) save[key] = Math.floor(stored[key]);
@@ -40,7 +51,11 @@ if (window.launcher?.preview) {
 
 let storageNoticeShown = false;
 function persist() {
-  try { localStorage.setItem(storageKey, JSON.stringify(save)); }
+  try {
+    const data = JSON.stringify(save);
+    localStorage.setItem(storageKey, data);
+    localStorage.setItem(backupStorageKey, data);
+  }
   catch {
     if (!storageNoticeShown) {
       storageNoticeShown = true;
@@ -420,7 +435,7 @@ function frame(time) {
     Math.max(...current.outline.map(([x,z]) => Math.abs(x-z)));
   const fitScale = (Math.min(baseX, width-baseX) - 16) / Math.max(towerExtent, finished ? 0 : movingExtent, 1);
   const scale = Math.min(width * (landscape ? .09 : .16), height * .11, 92, fitScale) * (finished ? Math.min(1, 13 / blocks.length) : 1);
-  const baseY = height * (finished ? .70 : landscape ? .67 : height < 650 ? .58 : .64);
+  const baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? .60 : height < 650 ? .58 : .64);
   blocks.forEach(block => blockShape(block, baseX, baseY, scale));
   fragments.forEach(fragment => drawFragment(fragment, baseX, baseY, scale));
   for (const pulse of perfectPulses) {
@@ -567,6 +582,7 @@ $('refresh-game').onclick = async () => {
  button.disabled = true;
  button.textContent = 'Actualizando…';
  try {
+  persist();
   if (['https:', 'http:'].includes(location.protocol)) {
    await fetch('./index.html', {cache:'no-store'}).then(response => {if (!response.ok) throw Error();});
    const registrations = await navigator.serviceWorker?.getRegistrations() || [];
