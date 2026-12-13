@@ -13,9 +13,12 @@ window.setupAccount=()=>{
  let api, profile, stop, busy=false, pending, sending, timer, blocked=false;
  const rank=$('rank'),tabs=$('rank-tabs'),list=$('rank-list'),message=$('rank-message'),footer=$('rank-footer');
  let request=0;
- const cache=new Map();
+ let stopTop,selectedMode;
+ function disconnectTop(){request++;stopTop?.();stopTop=null}
  async function renderRank(mode){
-   const current=++request;
+   disconnectTop();
+   selectedMode=mode;
+   const current=request;
    for(const tab of tabs.children)tab.setAttribute('aria-pressed',tab.dataset.mode===mode);
    list.replaceChildren();footer.replaceChildren();
    if(!profile||blocked){
@@ -27,21 +30,21 @@ window.setupAccount=()=>{
    }
    message.textContent='Cargando clasificación…';
    try{
-     const name=profile.name;
-     let rows;
-     {
-       const prior=cache.get(mode);
-       if(prior && prior.until>Date.now() && prior.best===personalBest(mode))rows=prior.rows;
-       else{
-         await flush();
-         if(blocked || pending)throw Error();
-         await api.indexScore({...profile,progress:save});
-         rows=await api.top(mode);
-         cache.set(mode,{until:Date.now()+60000,rows,best:personalBest(mode)});
-       }
-     }
+
+       await flush();
+       if(current!==request || !rank.open || blocked)return;
+       stopTop=api.watchTop(mode,paint,failed);
+
+   }catch{failed()}
+   function failed(){
+     if(current===request)message.textContent='No se pudo cargar la clasificación. Pulsa el modo para reintentar.';
+   }
+   function paint(rows,cached){
      if(current!==request || !rank.open)return;
-     message.textContent=rows.length?'Top 25 · Récord de pisos':'Todavía no hay récords en este modo.';
+     const name=profile.name;
+     const scroll=list.scrollTop;
+     list.replaceChildren();
+     message.textContent=cached?'Sincronizando clasificación…':rows.length?'Top 25 · Récord de pisos':'Todavía no hay récords en este modo.';
      let place=0,mine=0;
      rows.forEach(({name:alias,score},i)=>{
        if(!i || score!==rows[i-1].score)place=i+1;
@@ -53,10 +56,8 @@ window.setupAccount=()=>{
        }
        list.append(row);
      });
-     list.scrollTop=0;
+     list.scrollTop=scroll;
      footer.textContent=(mine?'Tu puesto · '+mine:personalBest(mode)?'Tu récord · '+personalBest(mode)+' pisos':'Aún no tienes pisos en este modo.');
-   }catch{
-     if(current===request)message.textContent='No se pudo cargar la clasificación. Vuelve a intentarlo en unos segundos.';
    }
  }
  function personalBest(mode){return save.records[mode].best}
@@ -65,7 +66,10 @@ window.setupAccount=()=>{
    tab.onclick=()=>renderRank(mode);tabs.append(tab);
  }
  $('rank-open').onclick=()=>{rank.showModal();renderRank(save.mode)};
- rank.onclose=()=>{request++;canvas.focus({preventScroll:true})};
+ rank.onclose=()=>{disconnectTop();canvas.focus({preventScroll:true})};
+ document.addEventListener('visibilitychange',()=>{
+   if(rank.open)document.hidden?disconnectTop():renderRank(selectedMode);
+ });
  function screen(title){
    $('account-title').textContent=title;
    panel.replaceChildren();
@@ -113,6 +117,8 @@ window.setupAccount=()=>{
  }
  function conflict(row){
    blocked=true;
+   disconnectTop();
+   if(rank.open)rank.close();
    stop?.();
    screen('Mi cuenta');
    node('p',row?.banned?'Esta cuenta está bloqueada.':'La cuenta cambió en otro dispositivo o desde Administración. Carga la versión de la nube para continuar.');
@@ -186,6 +192,7 @@ window.setupAccount=()=>{
     return activate(row);
    }
    profile=row;
+   if(rank.open)renderRank(selectedMode);
    trigger.textContent=row.name;
    if(save.goals?.day?.date!==row.progress.goals?.day?.date){
      pending=JSON.stringify(save);
@@ -239,7 +246,7 @@ window.setupAccount=()=>{
  trigger.onclick=()=>{show();dialog.showModal()};
  if(enabled){
   const script=document.createElement('script');
-  script.src='./cloud-sdk.js?v=55';
+  script.src='./cloud-sdk.js?v=56';
   const unavailable=()=>{trigger.textContent='Cuenta · Sin conexión';status('No se pudo conectar. Vuelve a abrir el juego con conexión.')};
   script.onerror=unavailable;
   let connecting=false;
