@@ -9,13 +9,13 @@ const canvas = $('game');
 const ctx = canvas.getContext('2d');
 const storageKey = 'saint-stack-web-v1';
 const styles = [
-  { id: 'square', name: 'Cuadrado', price: 150, stage: 1 },
-  { id: 'circle', name: 'Círculo', price: 0, stage: 0 },
-  { id: 'pentagon', name: 'Pentágono', price: 350, stage: 3 },
-  { id: 'triangle', name: 'Triángulo', price: 250, stage: 2 },
+  { id: 'square', name: 'Cuadrado', price: 0, stage: 1 },
+  { id: 'circle', name: 'Círculo', price: 150, stage: 0 },
+  { id: 'pentagon', name: 'Pentágono', price: 250, stage: 3 },
+  { id: 'triangle', name: 'Triángulo', price: 350, stage: 2 },
   { id: 'star', name: 'Estrella', price: 500, stage: 4 }
 ];
-let save = { best: 0, gems: 0, unlocked: ['circle'], style: 'circle', sound: true, volume: 100, motion: true };
+let save = { best: 0, gems: 0, unlocked: ['square'], style: 'square', sound: true, volume: 100, motion: true };
 try {
   const stored = JSON.parse(localStorage.getItem(storageKey));
   if (stored) {
@@ -23,7 +23,7 @@ try {
       if (Number.isFinite(stored[key]) && stored[key] >= 0) save[key] = Math.floor(stored[key]);
     }
     const owned = Array.isArray(stored.unlocked) ? stored.unlocked : [];
-    save.unlocked = [...new Set(['circle', ...styles.filter(s => owned.includes(s.id)).map(s => s.id)])];
+    save.unlocked = [...new Set(['square', ...styles.filter(s => owned.includes(s.id)).map(s => s.id)])];
     // Refund the retired color purchases once when migrating to the shape catalog.
     const retiredPrices = { aurora: 150, galaxy: 250, gold: 250 };
     for (const id of new Set(owned)) save.gems += retiredPrices[id] || 0;

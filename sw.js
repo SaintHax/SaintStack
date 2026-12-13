@@ -1,4 +1,4 @@
-const CACHE = 'saint-stack-v13';
+const CACHE = 'saint-stack-v14';
 const FILES = ['./', './index.html', './styles.css', './game.js', './manifest.webmanifest',
   './assets/logo.png?v=13', './assets/favicon.ico?v=13', './assets/icon-180.png?v=13', './assets/icon-192.png?v=13', './assets/icon-512.png?v=13'];
 self.addEventListener('install', event => {
