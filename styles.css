@@ -91,3 +91,8 @@ button.primary:focus-visible{background:linear-gradient(#302942,#302942) padding
 #settings>#install-help{margin:18px 0 6px;line-height:1.6}
 #settings>#refresh-game{display:block;width:100%;margin-top:16px;min-height:48px}
 #settings>.primary{margin-top:16px}
+
+/* Paint the scene on the root so iOS safe areas share one continuous background. */
+html{min-height:100%;background:radial-gradient(ellipse at 50% -20%,#00cce52a,transparent 58%),radial-gradient(ellipse at 50% 110%,#c000a421,transparent 58%),#0c101c;background-attachment:fixed;background-size:100% 100lvh}
+body{background:transparent;min-height:100%}
+.atmosphere{background:transparent;bottom:calc(0px - var(--safe-bottom))}
