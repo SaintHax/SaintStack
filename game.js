@@ -61,14 +61,14 @@ let phase = -1;
 let movementDirection = 1;
 const travelDistance = 3.5 * (2 / 3);
 function difficultySpeed() { return 1 + score / 180 + combo / 30; }
-let axis = 'x';
+let axis = 'z';
 let previousTime = 0;
 let width = 0;
 let height = 0;
 let camera = 0;
 let audio;
 let noticeTimer;
-let perfectPulse = 0;
+let perfectPulses = [];
 let fragments = [];
 let growth = [];
 let endingTime = 0;
@@ -83,13 +83,32 @@ function notify(message) {
   noticeTimer = setTimeout(() => $('notice').classList.remove('visible'), 2600);
 }
 const soundFiles = {"streak2":{"file":"streak2.mp3","volume":1,"rate":1},"streak3":{"file":"streak3.mp3","volume":1,"rate":1},"streak4":{"file":"streak4.mp3","volume":1,"rate":1},"streak5":{"file":"streak5.mp3","volume":1,"rate":1},"streak1":{"file":"streak1.mp3","volume":1,"rate":1},"streak6":{"file":"streak6.mp3","volume":1,"rate":1},"streak7":{"file":"streak7.mp3","volume":1,"rate":1},"brick":{"file":"brick.mp3","volume":1,"rate":1},"gameover":{"file":"gameover.mp3","volume":1,"rate":1},"grow":{"file":"grow.wav","volume":0.56,"rate":1.18},"coin":{"file":"coin.mp3","volume":1,"rate":1}};
+const soundBuffers = new Map();
+const soundReady = (async () => {
+ try {
+  audio = new (window.AudioContext || window.webkitAudioContext)();
+  await Promise.all(Object.entries(soundFiles).map(async ([name, info]) => {
+   const response = await fetch('assets/audio/' + info.file);
+   if (!response.ok) throw new Error('Audio no disponible');
+   soundBuffers.set(name, await audio.decodeAudioData(await response.arrayBuffer()));
+  }));
+ } catch { notify('No se pudieron cargar todos los sonidos. Prueba Actualizar juego.'); }
+})();
+function unlockAudio() { if (audio?.state === 'suspended') audio.resume().catch(() => {}); }
+document.addEventListener('pointerdown', unlockAudio, {capture:true});
+document.addEventListener('keydown', unlockAudio, {capture:true});
 function playEffect(name) {
- if (!save.sound || save.volume === 0 || !soundFiles[name]) return;
+ if (!save.sound || save.volume === 0 || !soundBuffers.has(name)) return;
+ unlockAudio();
  const info = soundFiles[name];
- const player = new Audio('assets/audio/' + info.file);
- player.volume = Math.min(1, info.volume * save.volume / 100);
- player.playbackRate = info.rate;
- player.play().catch(() => {});
+ const source = audio.createBufferSource();
+ const gain = audio.createGain();
+ source.buffer = soundBuffers.get(name);
+ source.playbackRate.value = info.rate;
+ gain.gain.value = Math.min(1, info.volume * save.volume / 100);
+ source.connect(gain).connect(audio.destination);
+ source.onended = () => { source.disconnect(); gain.disconnect(); };
+ source.start();
 }
 function sound(perfect = false) {
  playEffect('brick');
@@ -115,23 +134,26 @@ function resetTower() {
   const w = Math.max(...xs)-Math.min(...xs), d = Math.max(...zs)-Math.min(...zs);
   blocks = Array.from({ length: 5 }, (_, i) => ({ x: 0, z: 0, w, d, level: i, color: color(i), outline: outline.map(point=>[...point]) }));
   score = combo = earned = 0;
-  perfectPulse = 0;
+  perfectPulses = [];
   fragments = [];
   growth = [];
   endingTime = 0;
-  axis = 'x';
+  axis = 'z';
   camera = 0;
   spawn();
 }
 function spawn() {
   const top = blocks[blocks.length - 1];
   current = { ...top, level: top.level + 1, color: color(score + 5) };
-  phase = axis === 'x' ? 1 : -1;
-  movementDirection = -phase;
+  // In this camera projection, negative Z enters from upper right,
+  // and negative X enters from upper left. Both start behind the tower.
+  phase = -1;
+  movementDirection = 1;
   current[axis] = top[axis] + phase * travelDistance;
 }
 function display(next) {
   state = next;
+  applyWebUpdate();
   $('home').hidden = next !== 'home';
   $('playing').hidden = next !== 'playing';
   $('results').hidden = next !== 'results';
@@ -171,6 +193,8 @@ function drop() {
   }
   if (perfect) {
     current[axis] = top[axis];
+    const placementSpeed = difficultySpeed();
+    const pulseBlock = { ...current, outline: current.outline.map(point => [...point]) };
     combo++;
     const reward = combo >= 7 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
     save.gems += reward;
@@ -186,7 +210,7 @@ function drop() {
       current.w = nextWidth;
       current.d = nextDepth;
       if (grows) playEffect('grow');
-      if (grows) growth.push({ from, to: current.outline, age: 0, duration: .5 / difficultySpeed(), block: null });
+      if (grows) growth.push({ from, to: current.outline, age: 0, duration: .5 / placementSpeed, block: null });
     }
     $('combo').replaceChildren();
     const heading = document.createElement('strong');
@@ -207,7 +231,7 @@ function drop() {
         { duration: 320, easing: 'ease-out' }
       );
     }
-    perfectPulse = 1;
+    perfectPulses.push({ block: pulseBlock, age: 0, expands: combo >= 5 });
     persist();
   } else {
     const original = { ...current };
@@ -367,7 +391,10 @@ function frame(time) {
   }
   const finished = state === 'results' || state === 'ending';
   const targetCamera = finished ? blocks[0].level * .22 : Math.max(0, (blocks[blocks.length - 1].level - 5) * .22);
-  perfectPulse = Math.max(0, perfectPulse - dt * 1.8);
+  if (!paused) {
+    perfectPulses.forEach(pulse => { pulse.age += dt; });
+    perfectPulses = perfectPulses.filter(pulse => pulse.age < 1);
+  }
   camera += (targetCamera - camera) * Math.min(1, dt * 5);
   ctx.clearRect(0, 0, width, height);
   const landscape = height < 560 && width >= 600;
@@ -376,11 +403,12 @@ function frame(time) {
   const baseY = height * (finished ? .70 : landscape ? .67 : height < 650 ? .58 : .64);
   blocks.forEach(block => blockShape(block, baseX, baseY, scale));
   fragments.forEach(fragment => drawFragment(fragment, baseX, baseY, scale));
-  if (perfectPulse > 0) {
-    const top = blocks[blocks.length - 1];
+  for (const pulse of perfectPulses) {
+    const perfectPulse = 1 - pulse.age;
+    const top = pulse.block;
     const x = baseX + (top.x - top.z) * scale;
     const y = baseY + (top.x + top.z) * scale * .47 - (top.level * 0.22 - camera) * scale;
-    const expansion = 1 + (1 - perfectPulse) * .55;
+    const expansion = 1 + (pulse.expands ? pulse.age * .55 : 0);
     ctx.beginPath();
     top.outline.forEach(([px,pz], index) => {
       const sx = x + (px-pz)*scale*expansion;
@@ -488,11 +516,45 @@ $('install').onclick = async () => {
   $('install').hidden = true;
 };
 window.addEventListener('appinstalled', () => { $('install').hidden = true; });
-if ('serviceWorker' in navigator && ['https:', 'http:'].includes(location.protocol)) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {
-    notify('El modo sin conexión estará disponible cuando se pueda guardar el juego.');
-  }));
+let updatePending = false;
+let updateReloading = false;
+function applyWebUpdate() {
+ if (!updatePending || updateReloading || state === 'playing' || state === 'ending') return;
+ updateReloading = true;
+ location.reload();
 }
+if ('serviceWorker' in navigator && ['https:', 'http:'].includes(location.protocol)) {
+ navigator.serviceWorker.addEventListener('controllerchange', () => {
+  updatePending = true;
+  applyWebUpdate();
+ });
+ window.addEventListener('load', async () => {
+  try {
+   const registration = await navigator.serviceWorker.register('./sw.js', {updateViaCache:'none'});
+   await registration.update();
+  } catch { /* Offline play uses the installed cache. */ }
+ });
+}
+$('refresh-game').onclick = async () => {
+ const button = $('refresh-game');
+ button.disabled = true;
+ button.textContent = 'Actualizando…';
+ try {
+  if (['https:', 'http:'].includes(location.protocol)) {
+   await fetch('./index.html', {cache:'no-store'}).then(response => {if (!response.ok) throw Error();});
+   const registrations = await navigator.serviceWorker?.getRegistrations() || [];
+   const scope = new URL('./', location.href).href;
+   await Promise.all(registrations.filter(r => r.scope === scope).map(r => r.unregister()));
+   if ('caches' in window) await Promise.all((await caches.keys()).filter(k=>k.startsWith('saint-stack-')).map(k=>caches.delete(k)));
+  }
+  location.reload();
+ } catch {
+  button.disabled = false;
+  button.textContent = 'Actualizar juego';
+  notify('Necesitas conexión para actualizar. Tu progreso está guardado.');
+ }
+};
+
 document.addEventListener('visibilitychange', () => { previousTime = performance.now(); });
 persist();
 resetTower();
