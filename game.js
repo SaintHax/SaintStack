@@ -19,8 +19,10 @@ function readProgress() {
   }
   return null;
 }
-const modes = { classic: 'Clásico', ascent: 'Ascensión', turbo: 'Turbo', rotation: 'Rotación' };
+const timedStartSeconds = 5;
+const modes = { classic: 'Clásico', ascent: 'Ascensión', turbo: 'Turbo', rotation: 'Rotación', timed: 'Contrareloj' };
 const modeDetails = {
+  timed: ['Empiezas con ' + timedStartSeconds + ' s · +1 s por perfecto', '#50ffd3', 'M9 2h6 M12 2v3 M18 7l2-2 M12 9v5l3 2 M21 14a9 9 0 1 1-18 0 9 9 0 1 1 18 0'],
   classic: ['Apila pisos a tu ritmo', '#55e8ff', 'M3 8 12 3 21 8 12 13Z M3 12l9 5 9-5 M3 16l9 5 9-5'],
   turbo: ['Velocidad y diamantes ×2', '#ffbc42', 'M14 2 4 14h7l-1 8 10-13h-7Z'],
   ascent: ['Velocidad y diamantes +20 % cada 25 pisos', '#52f5bf', 'M4 20l8-7 8 7 M4 12l8-7 8 7'],
@@ -105,6 +107,26 @@ let current;
 const initialSize = 2;
 let perfectCount = 0;
 let score = 0;
+const timer=$('countdown');
+let remaining=timedStartSeconds*1000, lastTick=null;
+function showTime(){
+  const text=(Math.ceil(remaining/100)/10).toFixed(1).replace('.',',')+' s';
+  if(timer.textContent!==text)timer.textContent=text;
+  timer.classList.toggle('urgent',remaining<=3000);
+}
+function tickClock(){
+  if(state!=='playing'||save.mode!=='timed')return true;
+  const now=performance.now();
+  if(lastTick!==null)remaining=Math.max(0,remaining-(now-lastTick));
+  lastTick=document.hidden||document.querySelector('dialog[open]')?null:now;
+  showTime();
+  if(remaining>0)return true;
+  end();
+  return false;
+}
+const clockObserver=new MutationObserver(tickClock);
+document.querySelectorAll('dialog').forEach(d=>clockObserver.observe(d,{attributes:true,attributeFilter:['open']}));
+document.addEventListener('visibilitychange',tickClock);
 function updateStats() {
   $('stage').textContent = modes[save.mode] + (save.mode === 'ascent' ? ' · ' + (100 + ascentBonus()) + ' %' : save.mode === 'turbo' ? ' · ◆ ×2' : '');
   $('score').textContent = score;
@@ -244,6 +266,10 @@ function display(next) {
 }
 function start(reset = true) {
   if (reset) resetTower();
+  remaining=timedStartSeconds*1000;
+  lastTick=performance.now();
+  timer.hidden=save.mode!=='timed';
+  showTime();
   updateStats();
   $('combo').textContent = '';
   display('playing');
@@ -272,7 +298,7 @@ function end() {
   $('playing').hidden = true;
 }
 function drop() {
-  if (state !== 'playing' || document.querySelector('dialog[open]')) return;
+  if (state !== 'playing' || document.hidden || document.querySelector('dialog[open]') || !tickClock()) return;
   const top = blocks[blocks.length - 1];
   const dimension = axis === 'x' ? 'w' : 'd';
   const delta = current[axis] - top[axis];
@@ -297,6 +323,7 @@ function drop() {
     const pulseBlock = { ...current, outline: current.outline.map(point => [...point]) };
     combo++;
     perfectCount++;
+    if(save.mode==='timed'){remaining+=1000;showTime()}
     const baseReward = combo >= 7 ? 3 : combo >= 5 ? 2 : combo >= 3 ? 1 : 0;
     const lucky = baseReward > 0 && activates('luck');
     const reward = award(baseReward * (lucky ? 2 : 1), true);
@@ -314,7 +341,7 @@ function drop() {
     }
     $('combo').replaceChildren();
     const heading = document.createElement('strong');
-    heading.textContent = '¡Perfecto!';
+    heading.textContent = save.mode==='timed'?'¡Perfecto! +1 s':'¡Perfecto!';
     const detail = document.createElement('span');
     detail.textContent = 'Racha de ' + combo +
       (reward ? ' · +' + reward + ' ◆' + (lucky ? ' · Suerte ×2' : '') : ' · ' + (3 - combo) + ' para el bonus');
@@ -481,6 +508,7 @@ function drawFragment(fragment, baseX, baseY, scale) {
 }
 
 function frame(time) {
+  tickClock();
   const dt = Math.min((time - previousTime) / 1000 || 0, 0.25);
   previousTime = time;
   const paused = document.hidden || Boolean(document.querySelector('dialog[open]'));
@@ -523,6 +551,8 @@ function frame(time) {
     perfectPulses = perfectPulses.filter(pulse => pulse.age < 1);
   }
   camera += (targetCamera - camera) * Math.min(1, dt * 5);
+  // Keep the camera within one floor even when many pieces land per second.
+  if (!finished) camera = Math.max(camera, targetCamera - .22);
   ctx.clearRect(0, 0, width, height);
   rightX = Math.cos(angle) - Math.sin(angle);
   rightZ = -Math.cos(angle) - Math.sin(angle);
@@ -544,6 +574,19 @@ function frame(time) {
     scale = Math.min(width * .145, height * verticalLimit, fitScale);
   }
   let baseY = height * (finished ? .70 : landscape ? .67 : width <= 600 ? (state === 'playing' ? .67 : .60) : height < 650 ? .58 : .64);
+  ctx.save();
+  if (state === 'playing') {
+    const hud = document.querySelector('.score').getBoundingClientRect();
+    const edge = (landscape && hud.right < baseX - scale * 2 ? 80 : hud.bottom + 12) - canvas.getBoundingClientRect().top;
+    const depth = Math.max(...current.outline.map(([x,z]) => Math.SQRT2 * Math.hypot(x,z)));
+    const offset = (current.level*.22-camera) + .47 * (depth + travelDistance * (save.mode==='rotation'?Math.SQRT2:1) - viewDepth(topBlock.x,topBlock.z));
+    const room = Math.max(1,height-edge);
+    scale = Math.min(scale,room/Math.max(1,offset+1.25));
+    baseY = Math.max(baseY,edge+offset*scale);
+    ctx.beginPath();
+    ctx.rect(0,edge,width,room);
+    ctx.clip();
+  }
 
   if (state === 'results') {
     const canvasTop = canvas.getBoundingClientRect().top;
@@ -588,6 +631,7 @@ function frame(time) {
     }
   }
   if (!finished) blockShape(current, baseX, baseY, scale);
+  ctx.restore();
   requestAnimationFrame(frame);
 }
 
@@ -785,11 +829,9 @@ $('refresh-game').onclick = async () => {
 };
 
 document.addEventListener('visibilitychange', () => { previousTime = performance.now(); });
-if (window.launcher?.preview && location.hash === '#ascent') save.mode = 'ascent';
 const goals = createGoals();
 window.setupAccount?.();
 persist();
 resetTower();
 resize();
 requestAnimationFrame(frame);
-

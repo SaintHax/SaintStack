@@ -280,3 +280,8 @@ body{background:transparent;min-height:100%}
  #settings #account-button{grid-row:1;grid-column:2;width:65%;margin:0;justify-self:start}
  #settings .dialog-heading{grid-row:1}
 }
+#countdown:not([hidden]){display:inline-block;margin-left:10px;font-size:clamp(17px,2.4vh,24px);font-variant-numeric:tabular-nums;color:#50ffd3;vertical-align:middle;line-height:1.2}
+#countdown.urgent{color:#ff46bf;text-shadow:0 0 12px #fa1e8877}
+#rank-tabs{grid-template-columns:repeat(6,1fr)}
+#rank-tabs button{grid-column:span 2}
+#rank-tabs button:nth-child(n+4){grid-column:span 3}

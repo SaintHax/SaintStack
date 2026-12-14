@@ -246,7 +246,7 @@ window.setupAccount=()=>{
  trigger.onclick=()=>{show();dialog.showModal()};
  if(enabled){
   const script=document.createElement('script');
-  script.src='./cloud-sdk.js?v=56';
+  script.src='./cloud-sdk.js?v=57';
   const unavailable=()=>{trigger.textContent='Cuenta · Sin conexión';status('No se pudo conectar. Vuelve a abrir el juego con conexión.')};
   script.onerror=unavailable;
   let connecting=false;
